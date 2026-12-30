@@ -54,6 +54,8 @@ type Model struct {
 	now           func() time.Time
 	lastMove      time.Time
 	view          tea.View
+	textSpeed     TextSpeed
+	dialogue      *Dialogue
 }
 
 func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
@@ -65,8 +67,35 @@ func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
 	}
 	return &Model{
 		game: game.New(seed), terminal: t, mode: mode, locale: locale,
-		now: time.Now, view: tea.View{AltScreen: true},
+		now: time.Now, view: tea.View{AltScreen: true}, textSpeed: TextSpeedMid,
 	}
+}
+
+// SetTextSpeed selects the typewriter cadence used for the next page.
+func (m *Model) SetTextSpeed(speed TextSpeed) {
+	if speed < TextSpeedSlow || speed > TextSpeedFast {
+		speed = TextSpeedMid
+	}
+	m.textSpeed = speed
+}
+
+func (m *Model) TextSpeed() TextSpeed { return m.textSpeed }
+
+// OpenYesNo starts a modal Yes/No choice outside the game message stream.
+func (m *Model) OpenYesNo(title, prompt i18n.ID, intent ChoiceIntent, onChoice func(bool)) {
+	d := NewYesNoDialogue(title, prompt, intent)
+	d.onChoice = onChoice
+	m.dialogue = d
+	m.view = m.draw()
+}
+
+// OpenMultiSelect starts a modal multi-select list outside the game message stream.
+func (m *Model) OpenMultiSelect(title, prompt i18n.ID, items []MultiItem, onConfirm func([]bool)) {
+	d := NewMultiDialogue(title, prompt, items)
+	d.onMulti = onConfirm
+	m.dialogue = d
+	m.normalizeDialogue()
+	m.view = m.draw()
 }
 
 // Protocol lets Bubble Tea verify direct Kitty and Ghostty connections.
@@ -95,13 +124,25 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.normalizeDialogue()
+		cmd := m.syncDialogue()
+		m.view = m.draw()
+		return m, cmd
 	case tea.ImageSupportMsg:
 		m.imageProtocol = msg.Protocol
+		m.view = m.draw()
+		return m, nil
 	case tea.ColorProfileMsg:
 		if msg.Profile == m.terminal.Profile {
 			return m, nil
 		}
 		m.terminal.Profile = msg.Profile
+		m.view = m.draw()
+		return m, nil
+	case dialogueTickMsg:
+		cmd := m.handleDialogueTick(msg)
+		m.view = m.draw()
+		return m, cmd
 	case tea.KeyPressMsg:
 		code := unicode.ToLower(msg.Code)
 		if code == 'c' && msg.Mod&tea.ModCtrl != 0 && msg.Mod&tea.ModAlt == 0 {
@@ -110,19 +151,35 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Mod&(tea.ModCtrl|tea.ModAlt) != 0 {
 			return m, nil
 		}
-		before, mode, locale := m.game.Snapshot, m.mode, m.locale
 		switch code {
 		case 'q':
 			return m, tea.Quit
 		case 'l':
 			m.locale = m.locale.Toggle()
+			m.normalizeDialogue()
+			m.view = m.draw()
+			return m, nil
 		case '1':
 			m.mode = "kitty"
+			m.view = m.draw()
+			return m, nil
 		case '2':
 			m.mode = "halfblock"
+			m.view = m.draw()
+			return m, nil
 		case '3':
 			m.mode = "chars"
-		case tea.KeyEnter, tea.KeySpace, 'e':
+			m.view = m.draw()
+			return m, nil
+		}
+		if m.dialogue != nil {
+			cmd := m.handleDialogueKey(code)
+			m.normalizeDialogue()
+			m.view = m.draw()
+			return m, cmd
+		}
+		switch code {
+		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
 			m.game.Confirm()
 		case 'w', tea.KeyUp:
 			m.move(game.Up)
@@ -133,14 +190,182 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case 'd', tea.KeyRight:
 			m.move(game.Right)
 		}
-		if mode == m.mode && locale == m.locale && before == m.game.Snapshot {
-			return m, nil
-		}
+		cmd := m.syncDialogue()
+		m.view = m.draw()
+		return m, cmd
 	default:
 		return m, nil
 	}
-	m.view = m.draw()
-	return m, nil
+}
+
+func (m *Model) syncDialogue() tea.Cmd {
+	msg := m.game.Snapshot.Message
+	if msg.ID == i18n.None {
+		if m.dialogue != nil && m.dialogue.fromGame {
+			m.dialogue = nil
+		}
+		return nil
+	}
+	if m.dialogue != nil && m.dialogue.fromGame && m.dialogue.message == msg {
+		return nil
+	}
+	if m.dialogue != nil && !m.dialogue.fromGame {
+		return nil
+	}
+	d := newGameDialogue(msg)
+	m.dialogue = d
+	m.normalizeDialogue()
+	if m.dialogue == d && d.phase == phaseTyping {
+		return m.tickCmd()
+	}
+	return nil
+}
+
+func (m *Model) handleDialogueTick(msg dialogueTickMsg) tea.Cmd {
+	d := m.dialogue
+	if d == nil || d.gen != msg.gen || d.phase != phaseTyping {
+		return nil
+	}
+	pages := m.dialoguePages(d, m.layout())
+	idx := min(d.page, len(pages)-1)
+	total := 0
+	if idx >= 0 {
+		total = pages[idx].clusters
+	}
+	if d.revealed < total {
+		d.revealed++
+	}
+	if d.revealed >= total {
+		d.phase = phaseWaiting
+		d.gen++
+		return nil
+	}
+	return m.tickCmd()
+}
+
+func (m *Model) effectivePhase(d *Dialogue) dialoguePhase {
+	if d.phase == phaseTyping {
+		pages := m.dialoguePages(d, m.layout())
+		idx := min(d.page, len(pages)-1)
+		if idx >= 0 && d.revealed >= pages[idx].clusters {
+			return phaseWaiting
+		}
+	}
+	return d.phase
+}
+
+func (m *Model) closeGameDialogue() tea.Cmd {
+	m.game.Confirm()
+	m.dialogue = nil
+	return m.syncDialogue()
+}
+
+func (m *Model) handleDialogueKey(code rune) tea.Cmd {
+	d := m.dialogue
+	switch d.kind {
+	case dialogueYesNo:
+		switch code {
+		case 'w', tea.KeyUp, 'a', tea.KeyLeft:
+			d.choiceYes = true
+		case 's', tea.KeyDown, 'd', tea.KeyRight:
+			d.choiceYes = false
+		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
+			yes, cb := d.choiceYes, d.onChoice
+			m.dialogue = nil
+			if cb != nil {
+				cb(yes)
+			}
+		case 'x', tea.KeyEscape:
+			cb := d.onChoice
+			m.dialogue = nil
+			if cb != nil {
+				cb(false)
+			}
+		}
+		return nil
+	case dialogueMulti:
+		switch code {
+		case 'w', tea.KeyUp:
+			if d.cursor > 0 {
+				d.cursor--
+			}
+			m.normalizeDialogue()
+		case 's', tea.KeyDown:
+			if d.cursor < len(d.items)-1 {
+				d.cursor++
+			}
+			m.normalizeDialogue()
+		case 'z', tea.KeySpace:
+			if d.cursor >= 0 && d.cursor < len(d.selected) {
+				d.selected[d.cursor] = !d.selected[d.cursor]
+			}
+		case tea.KeyEnter, 'e':
+			selected, cb := append([]bool(nil), d.selected...), d.onMulti
+			m.dialogue = nil
+			if cb != nil {
+				cb(selected)
+			}
+		case 'x', tea.KeyEscape:
+			m.dialogue = nil
+		}
+		return nil
+	default:
+		if d.fromGame && m.game.Fighting() {
+			switch code {
+			case 'w', tea.KeyUp:
+				m.move(game.Up)
+				return nil
+			case 's', tea.KeyDown:
+				m.move(game.Down)
+				return nil
+			case 'a', tea.KeyLeft:
+				m.move(game.Left)
+				return nil
+			case 'd', tea.KeyRight:
+				m.move(game.Right)
+				return nil
+			}
+		}
+		phase := m.effectivePhase(d)
+		switch code {
+		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
+			if phase == phaseTyping {
+				pages := m.dialoguePages(d, m.layout())
+				idx := min(d.page, len(pages)-1)
+				if idx >= 0 {
+					d.revealed = pages[idx].clusters
+				}
+				d.phase = phaseWaiting
+				d.gen++
+				return nil
+			}
+			pages := m.dialoguePages(d, m.layout())
+			idx := min(d.page, len(pages)-1)
+			if idx < len(pages)-1 {
+				d.page = idx + 1
+				d.revealed = 0
+				d.gen++
+				if d.kind == dialogueSign {
+					d.phase = phaseWaiting
+					return nil
+				}
+				d.phase = phaseTyping
+				return m.tickCmd()
+			}
+			return m.closeGameDialogue()
+		case 'x', tea.KeyEscape:
+			if d.fromGame && m.game.Fighting() {
+				return nil
+			}
+			if d.fromGame {
+				m.game.Confirm()
+				return m.syncDialogue()
+			}
+			m.dialogue = nil
+			return nil
+		}
+		return nil
+	}
 }
 
 func (m *Model) move(d game.Direction) {

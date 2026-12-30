@@ -123,10 +123,12 @@ func TestSwitchResizeAndBattle(t *testing.T) {
 		t.Fatal("menu change should reuse Kitty image")
 	}
 	press(tea.KeySpace)
+	press(tea.KeySpace)
 	if m.game.Fighting() || m.game.Pos != before.Pos {
 		t.Fatal(m.game.Snapshot)
 	}
 	checkLayouts(t, m)
+	press(tea.KeyEnter)
 	press(tea.KeyEnter)
 	if m.game.Message.ID != i18n.None {
 		t.Fatal("did not close")
@@ -172,14 +174,16 @@ func checkLayouts(t *testing.T, m *Model, actions ...string) {
 				if (len(v.Images) > 0) != (code == '1') || strings.Contains(v.Content, "▀") != (code == '2') {
 					t.Fatalf("wrong renderer for key %c", code)
 				}
-				controls := ansi.Strip(v.Content[strings.LastIndexByte(v.Content, '\n')+1:])
-				for _, key := range required {
-					if !strings.Contains(controls, key) {
-						t.Fatalf("missing %q at width %d in %q", key, w, controls)
+				if m.dialogue == nil {
+					controls := ansi.Strip(v.Content[strings.LastIndexByte(v.Content, '\n')+1:])
+					for _, key := range required {
+						if !strings.Contains(controls, key) {
+							t.Fatalf("missing %q at width %d in %q", key, w, controls)
+						}
 					}
-				}
-				if w >= 60 && !strings.Contains(controls, quit) {
-					t.Fatalf("missing %q at width %d in %q", quit, w, controls)
+					if w >= 60 && !strings.Contains(controls, quit) {
+						t.Fatalf("missing %q at width %d in %q", quit, w, controls)
+					}
 				}
 			}
 		}
@@ -261,17 +265,26 @@ func TestLanguageSwitchPreservesState(t *testing.T) {
 
 	toggle("l", "Mossbrook Town", "Twinkle", "2 Half-Block", "Tall grass", "Q Quit")
 	press("wwwwwe")
-	check("Research Lab", "Ahe", "full HP")
-	toggle("L", "研究所", "阿禾", "HP 已回满", "继续")
-	press("essssssss")
-	check("泡鳐", "出现了", "[攻击]", "逃跑")
-	toggle("l", "wild Bubbleray", "[Attack]", "Run")
-	press("ed")
-	check("Twinkle dealt", "Bubbleray hit back", "[Run]")
-	toggle("L", "星团造成", "泡鳐反击", "[逃跑]")
 	press("e")
-	check("逃跑成功")
-	toggle("l", "slipped away", "17,16")
+	check("Ahe", "full HP", "Continue")
+	toggle("L", "阿禾", "HP 已回满", "继续")
+	toggle("l", "Ahe", "full HP", "Continue")
+	press("e")
+	check("Research Lab", "Twinkle")
+	press("ssssssss")
+	press("e")
+	check("wild Bubbleray", "appears")
+	toggle("L", "泡鳐", "出现了")
+	press("e")
+	press("e")
+	check("星团造成", "泡鳐反击")
+	toggle("l", "Twinkle dealt", "Bubbleray hit back")
+	press("de")
+	press("e")
+	check("slipped away")
+	toggle("L", "逃跑成功")
+	press("e")
+	check("17,16")
 }
 
 func TestKittyProbeFallback(t *testing.T) {
@@ -294,22 +307,30 @@ func TestKittyProbeFallback(t *testing.T) {
 	}
 }
 
-func TestMessagesFitNarrowHUD(t *testing.T) {
+func TestDialogueMessagesFitNarrowView(t *testing.T) {
 	for _, lang := range []i18n.Locale{i18n.EN, i18n.ZH} {
-		m := New(3, "chars", terminal(t, "Apple_Terminal"), lang)
 		for _, id := range []i18n.ID{
 			i18n.Healed, i18n.Villager, i18n.BridgeKeeper, i18n.Sign,
 			i18n.Encounter, i18n.Exchange, i18n.Victory, i18n.Defeat, i18n.Escaped,
 		} {
-			m.game.Message = game.Message{ID: id, Wild: game.Ray, Hit: 9, Counter: 6}
-			prompt := func(width int) string {
+			for _, width := range []int{40, 60, 80, 100} {
+				m := New(3, "chars", terminal(t, "Apple_Terminal"), lang)
 				m.Update(tea.WindowSizeMsg{Width: width, Height: 20})
-				lines := strings.Split(ansi.Strip(m.View().Content), "\n")
-				return strings.TrimSpace(lines[len(lines)-2])
-			}
-			full := prompt(100)
-			if got := prompt(60); got != full || got == "" || strings.Contains(got, "%!") {
-				t.Errorf("%s message %d at 60 columns = %q, full text = %q", lang, id, got, full)
+				m.game.Message = game.Message{ID: id, Wild: game.Ray, Hit: 9, Counter: 6}
+				m.Update(tea.WindowSizeMsg{Width: width, Height: 20})
+				m.Update(tea.KeyPressMsg{Code: 'z'})
+				content := m.View().Content
+				if strings.Contains(content, "%!") {
+					t.Errorf("%s message %d at width %d has format error", lang, id, width)
+				}
+				if strings.Count(content, "\n") >= 20 {
+					t.Errorf("%s message %d at width %d exceeds rows", lang, id, width)
+				}
+				for _, line := range strings.Split(ansi.Strip(content), "\n") {
+					if ansi.StringWidth(line) > width {
+						t.Fatalf("%s message %d at width %d row width %d: %q", lang, id, width, ansi.StringWidth(line), line)
+					}
+				}
 			}
 		}
 	}

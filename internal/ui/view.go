@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/kipyin/pokemaster/internal/game"
 	"github.com/kipyin/pokemaster/internal/i18n"
+	"github.com/kipyin/pokemaster/internal/render"
 )
 
 const hudRows = 4
@@ -26,29 +27,54 @@ func (m *Model) draw() tea.View {
 	h := m.height - hudRows
 	frame := draw(m.game.Snapshot, m.width, h)
 	x, y := (m.width-frame.Cols)/2, (h-frame.Rows)/2
-	var b strings.Builder
+	lines := m.mapLines(frame, h, x, y)
 	if frame.Image != nil {
-		// The HUD can change language, HP or menu selection without replacing the image.
+		// The HUD and dialogue can change without replacing the map image.
 		s := m.game.Snapshot
 		key := fmt.Sprintf("%d/%v/%d/%t/%d/%dx%d", s.Scene, s.Pos, s.Facing, s.Fighting(), s.Battle.Wild, frame.Cols, frame.Rows)
 		v.Images = []tea.Image{{
 			Image: frame.Image, Key: key, X: x, Y: y,
 			Width: frame.Cols, Height: frame.Rows, Fit: tea.FitStretch,
 		}}
-		b.WriteString(strings.Repeat("\n", h))
-	} else {
-		b.WriteString(strings.Repeat("\n", y))
-		margin := strings.Repeat(" ", x)
-		for line := range strings.SplitSeq(frame.Text, "\n") {
-			b.WriteString(margin)
-			b.WriteString(line)
-			b.WriteByte('\n')
-		}
-		b.WriteString(strings.Repeat("\n", h-y-frame.Rows))
 	}
-	b.WriteString(m.hud(label))
-	v.Content = b.String()
+	lines = append(lines, strings.Split(m.hud(label), "\n")...)
+	if m.dialogue != nil {
+		layout := m.layout()
+		chrome := NewChrome(FrameClear, m.terminal.Profile, m.terminal.AmbiguousWide)
+		base := strings.Join(padLines(lines, m.width, layout), "\n")
+		if m.dialogue.kind == dialogueSign {
+			boxWidth, _, _, _ := m.signMetrics()
+			signLines := m.renderSignBox(layout, chrome)
+			_, _, dialogueBox := m.dialogueMetrics()
+			topArea := max(4, m.height-dialogueBox)
+			sx := max(0, (m.width-boxWidth)/2)
+			sy := max(0, (topArea-len(signLines))/2)
+			out := chrome.Overlay(base, m.width, strings.Join(signLines, "\n"), sx, sy)
+			lines = strings.Split(out, "\n")
+		} else {
+			boxLines := m.renderDialogueBox(layout, chrome)
+			boxTop := max(0, len(lines)-len(boxLines))
+			out := chrome.Overlay(base, m.width, strings.Join(boxLines, "\n"), 0, boxTop)
+			lines = strings.Split(out, "\n")
+		}
+	}
+	v.Content = strings.Join(lines, "\n")
 	return v
+}
+
+func (m *Model) mapLines(frame render.Frame, h, x, y int) []string {
+	lines := make([]string, h)
+	if frame.Image != nil {
+		return lines
+	}
+	margin := strings.Repeat(" ", max(0, x))
+	for i, line := range strings.Split(frame.Text, "\n") {
+		row := y + i
+		if row >= 0 && row < h {
+			lines[row] = margin + line
+		}
+	}
+	return lines
 }
 
 func health(l i18n.Locale, name string, hp, total int) string {
@@ -138,10 +164,14 @@ func (m *Model) hud(label string) string {
 	line := func(style lipgloss.Style, left, right string) string {
 		return style.Render(" " + layout.Spread(left, right, max(0, m.width-2)) + " ")
 	}
+	messageHint := hint(l, s)
+	if m.dialogue != nil && m.dialogue.kind == dialogueSign {
+		messageHint = ""
+	}
 	return strings.Join([]string{
 		line(theme.Style(TokenStatusFg, TokenStatusBg).Bold(true), place, label+"  "+colors),
 		line(theme.Style(TokenAccentGold, TokenPanel), stats, detail),
-		line(theme.Style(TokenText, TokenPanel), hint(l, s), ""),
+		line(theme.Style(TokenText, TokenPanel), messageHint, ""),
 		line(theme.Style(TokenTextMuted, TokenPanelHUD), m.controls(), ""),
 	}, "\n")
 }

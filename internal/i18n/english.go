@@ -99,6 +99,13 @@ var english = [messageCount]string{
 	DialogueSpeakerSign:         "Sign",
 	DialogueSpeakerNarrator:     "Narrator",
 	DialogueHint:                "W/S Pick  Z OK  X Cancel",
+	DialogueBodyHealed:          "Looking lively again! Back to full HP.",
+	DialogueBodyVillager:        "Hear that rustling in the grass down south?",
+	DialogueBodyBridgeKeeper:    "There's another bridge further south.",
+	DialogueBodySign:            "◆ Mossbrook Lab\nVisit Ahe in the red house to heal.\nWild creatures roam the south grass.",
+	DialogueToggle:              "Toggle",
+	DialogueMoreItems:           "%d more",
+	DialogueMemberDetail:        "%s  Lv.%d  %d/%d",
 
 	ErrorConfigRead:    "Cannot read config file %s: %v",
 	ErrorConfigParse:   "Config file %s is not valid JSON: %v",

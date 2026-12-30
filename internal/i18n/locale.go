@@ -148,6 +148,13 @@ const (
 	DialogueSpeakerSign
 	DialogueSpeakerNarrator
 	DialogueHint
+	DialogueBodyHealed
+	DialogueBodyVillager
+	DialogueBodyBridgeKeeper
+	DialogueBodySign
+	DialogueToggle
+	DialogueMoreItems
+	DialogueMemberDetail
 
 	ErrorConfigRead
 	ErrorConfigParse

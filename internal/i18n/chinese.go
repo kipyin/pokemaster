@@ -99,6 +99,13 @@ var chinese = [messageCount]string{
 	DialogueSpeakerSign:         "告示牌",
 	DialogueSpeakerNarrator:     "旁白",
 	DialogueHint:                "W/S 选择  Z 确认  X 取消",
+	DialogueBodyHealed:          "好啦，小家伙又精神了！HP 已回满。",
+	DialogueBodyVillager:        "听，南边的高草里有东西在动。",
+	DialogueBodyBridgeKeeper:    "沿溪往南走，还有一座木桥。",
+	DialogueBodySign:            "◆ 苔溪研究所\n进红屋找阿禾治疗。\n南边高草有野生精灵。",
+	DialogueToggle:              "勾选",
+	DialogueMoreItems:           "还有 %d 项",
+	DialogueMemberDetail:        "%s  Lv.%d  %d/%d",
 
 	ErrorConfigRead:    "无法读取配置文件 %s：%v",
 	ErrorConfigParse:   "配置文件 %s 不是有效的 JSON：%v",

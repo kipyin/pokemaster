@@ -53,13 +53,16 @@ func (f Frame) Glyphs() Glyphs {
 // Window describes a bordered text window. Width counts the outer columns and
 // Height counts the outer rows; Height zero sizes the window to its lines.
 type Window struct {
-	Title   string
-	Lines   []string
-	Width   int
-	Height  int
-	Padding int
-	Focus   bool
-	Alt     bool
+	Title      string
+	Lines      []string
+	Width      int
+	Height     int
+	Padding    int
+	Focus      bool
+	Alt        bool
+	TitleToken Token
+	LineTokens []Token
+	LineBgs    []Token
 }
 
 // Chrome bundles the layout, theme, and frame used by interface components.
@@ -100,8 +103,11 @@ func (c Chrome) Window(w Window) string {
 		surfaceToken = TokenPanelAlt
 	}
 	borderStyle := c.Theme.Foreground(borderToken)
-	titleStyle := c.Theme.Foreground(TokenAccentGold)
-	contentStyle := c.Theme.Style(TokenText, surfaceToken)
+	titleToken := w.TitleToken
+	if titleToken == "" {
+		titleToken = TokenAccentGold
+	}
+	titleStyle := c.Theme.Foreground(titleToken)
 
 	var b strings.Builder
 	b.WriteString(c.topBorder(g, w.Title, inner, borderStyle, titleStyle))
@@ -114,8 +120,15 @@ func (c Chrome) Window(w Window) string {
 		}
 		text = c.Layout.Truncate(text, contentWidth, c.Layout.Symbols.Ellipsis)
 		text += strings.Repeat(" ", contentWidth-c.Layout.StringWidth(text))
+		fg, bg := TokenText, surfaceToken
+		if i < len(w.LineTokens) && w.LineTokens[i] != "" {
+			fg = w.LineTokens[i]
+		}
+		if i < len(w.LineBgs) && w.LineBgs[i] != "" {
+			bg = w.LineBgs[i]
+		}
 		b.WriteString(borderStyle.Render(g.Vertical))
-		b.WriteString(contentStyle.Render(pad + text + pad))
+		b.WriteString(c.Theme.Style(fg, bg).Render(pad + text + pad))
 		b.WriteString(borderStyle.Render(g.Vertical))
 		b.WriteByte('\n')
 	}
