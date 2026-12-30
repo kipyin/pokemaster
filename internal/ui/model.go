@@ -3,6 +3,7 @@ package ui
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -15,8 +16,9 @@ import (
 )
 
 type Terminal struct {
-	Kitty   bool
-	Profile colorprofile.Profile
+	Kitty         bool
+	Profile       colorprofile.Profile
+	AmbiguousWide bool
 }
 
 func Detect(tty bool) Terminal {
@@ -25,12 +27,21 @@ func Detect(tty bool) Terminal {
 	mux := os.Getenv("TMUX") != "" || os.Getenv("STY") != "" || strings.HasPrefix(term, "screen") || strings.HasPrefix(term, "tmux")
 	direct := tty && term != "dumb" && !mux && os.Getenv("SSH_TTY") == "" && os.Getenv("SSH_CONNECTION") == ""
 	known := program == "ghostty" || program == "kitty" || (program == "" && (term == "xterm-kitty" || term == "xterm-ghostty"))
-	t := Terminal{Kitty: direct && known, Profile: colorprofile.ANSI256}
+	t := Terminal{
+		Kitty:         direct && known,
+		Profile:       colorprofile.ANSI256,
+		AmbiguousWide: envFlag("RUNEWIDTH_EASTASIAN"),
+	}
 	color := strings.ToLower(os.Getenv("COLORTERM"))
 	if color == "truecolor" || color == "24bit" || t.Kitty {
 		t.Profile = colorprofile.TrueColor
 	}
 	return t
+}
+
+func envFlag(key string) bool {
+	value, err := strconv.ParseBool(os.Getenv(key))
+	return err == nil && value
 }
 
 type Model struct {
@@ -75,6 +86,10 @@ func (m *Model) Init() tea.Cmd {
 }
 
 func (m *Model) View() tea.View { return m.view }
+
+func (m *Model) layout() Layout {
+	return NewLayout(m.terminal.AmbiguousWide)
+}
 
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {

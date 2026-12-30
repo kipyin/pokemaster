@@ -15,7 +15,7 @@ import (
 
 func terminal(t *testing.T, name string) Terminal {
 	t.Helper()
-	for _, key := range []string{"TERM", "TMUX", "STY", "SSH_TTY", "SSH_CONNECTION", "COLORTERM"} {
+	for _, key := range []string{"TERM", "TMUX", "STY", "SSH_TTY", "SSH_CONNECTION", "COLORTERM", "RUNEWIDTH_EASTASIAN"} {
 		t.Setenv(key, "")
 	}
 	t.Setenv("TERM_PROGRAM", name)

@@ -7,7 +7,6 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/x/ansi"
 	"github.com/kipyin/pokemaster/internal/game"
 	"github.com/kipyin/pokemaster/internal/i18n"
 )
@@ -18,7 +17,8 @@ func (m *Model) draw() tea.View {
 	v := tea.View{AltScreen: true}
 	if m.width < 40 || m.height < 14 {
 		if m.width > 0 && m.height > 0 {
-			v.Content = ansi.Truncate(m.locale.Text(i18n.Resize), m.width, "")
+			layout := m.layout()
+			v.Content = layout.Truncate(m.locale.Text(i18n.Resize), m.width, layout.Symbols.Ellipsis)
 		}
 		return v
 	}
@@ -51,16 +51,9 @@ func (m *Model) draw() tea.View {
 	return v
 }
 
-var (
-	status = lipgloss.NewStyle().Foreground(lipgloss.Color("#12263a")).Background(lipgloss.Color("#7ae0be")).Bold(true)
-	panel  = lipgloss.NewStyle().Foreground(lipgloss.Color("#ffdf8e")).Background(lipgloss.Color("#17233d"))
-	prompt = panel.Foreground(lipgloss.Color("#fffae8"))
-	keys   = panel.Foreground(lipgloss.Color("#a7c9de")).Background(lipgloss.Color("#243453"))
-)
-
-func health(name string, hp, total int) string {
+func health(l i18n.Locale, name string, hp, total int) string {
 	n := (hp*8 + total - 1) / total
-	return fmt.Sprintf("%s HP [%s%s] %d/%d", name, strings.Repeat("=", n), strings.Repeat(" ", 8-n), hp, total)
+	return l.Format(i18n.HUDHealth, name, strings.Repeat("=", n), strings.Repeat(" ", 8-n), hp, total)
 }
 
 func speciesName(l i18n.Locale, species game.Species) string {
@@ -103,8 +96,9 @@ func hint(l i18n.Locale, s game.Snapshot) string {
 
 func (m *Model) controls() string {
 	s, l := m.game.Snapshot, m.locale
-	full, short := i18n.ExploreKeys, i18n.ExploreShort
-	menu, keysOnly := "", "WASD Space 1/2/3 L Q"
+	layout := m.layout()
+	full, short, compact := i18n.ExploreKeys, i18n.ExploreShort, i18n.ExploreCompact
+	menu := ""
 	if s.Fighting() {
 		attack, run := l.Text(i18n.Attack), l.Text(i18n.Run)
 		if s.Battle.Flee {
@@ -112,44 +106,42 @@ func (m *Model) controls() string {
 		} else {
 			menu = "[" + attack + "] " + run + "  "
 		}
-		full, short, keysOnly = i18n.BattleKeys, i18n.BattleShort, "A/D Space 1/2/3 L Q"
+		full, short, compact = i18n.BattleKeys, i18n.BattleShort, i18n.BattleCompact
 	} else if s.Message.ID != i18n.None {
-		full, short, keysOnly = i18n.DialogueKeys, i18n.DialogueShort, "Space 1/2/3 L Q"
+		full, short, compact = i18n.DialogueKeys, i18n.DialogueShort, i18n.DialogueCompact
 	}
-	for _, id := range []i18n.ID{full, short} {
-		if text := menu + l.Text(id); ansi.StringWidth(text) <= m.width-2 {
+	for _, id := range []i18n.ID{full, short, compact} {
+		if text := menu + l.Text(id); layout.StringWidth(text) <= m.width-2 {
 			return text
 		}
 	}
-	return menu + keysOnly
+	return menu + l.Text(compact)
 }
 
 func (m *Model) hud(label string) string {
 	s, l := m.game.Snapshot, m.locale
+	layout := m.layout()
+	theme := ThemeFor(m.terminal.Profile)
 	name := l.Text(i18n.Town)
 	if s.Scene == game.Lab {
 		name = l.Text(i18n.Lab)
 	}
-	colors := "256"
+	colors := l.Text(i18n.HUDColor256)
 	if m.terminal.Profile == colorprofile.TrueColor {
-		colors = "RGB"
+		colors = l.Text(i18n.HUDColorRGB)
 	}
 	place := fmt.Sprintf("%s  (%d,%d)", name, s.Pos.X, s.Pos.Y)
-	stats, detail := health(l.Text(i18n.Star), s.HP, game.MaxHP), ""
+	stats, detail := health(l, l.Text(i18n.Star), s.HP, game.MaxHP), ""
 	if s.Fighting() {
-		detail = health(speciesName(l, s.Battle.Wild), s.Battle.HP, s.Battle.MaxHP)
+		detail = health(l, speciesName(l, s.Battle.Wild), s.Battle.HP, s.Battle.MaxHP)
 	}
 	line := func(style lipgloss.Style, left, right string) string {
-		width := max(0, m.width-2)
-		right = ansi.Truncate(right, width, "")
-		space := max(0, width-ansi.StringWidth(right))
-		left = ansi.Truncate(left, space, "")
-		return style.Render(" " + left + strings.Repeat(" ", max(0, space-ansi.StringWidth(left))) + right + " ")
+		return style.Render(" " + layout.Spread(left, right, max(0, m.width-2)) + " ")
 	}
 	return strings.Join([]string{
-		line(status, place, label+"  "+colors),
-		line(panel, stats, detail),
-		line(prompt, hint(l, s), ""),
-		line(keys, m.controls(), ""),
+		line(theme.Style(TokenStatusFg, TokenStatusBg).Bold(true), place, label+"  "+colors),
+		line(theme.Style(TokenAccentGold, TokenPanel), stats, detail),
+		line(theme.Style(TokenText, TokenPanel), hint(l, s), ""),
+		line(theme.Style(TokenTextMuted, TokenPanelHUD), m.controls(), ""),
 	}, "\n")
 }

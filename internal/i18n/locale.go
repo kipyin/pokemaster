@@ -84,6 +84,77 @@ const (
 	ExploreShort
 	DialogueShort
 	BattleShort
+
+	UIConfirm
+	UICancel
+	UIBack
+	UIQuit
+	UIEmpty
+	UIOn
+	UIOff
+	UIClose
+
+	HUDHealth
+	HUDColorRGB
+	HUDColor256
+	ExploreCompact
+	DialogueCompact
+	BattleCompact
+
+	MenuStartTitle
+	MenuStartParty
+	MenuStartBag
+	MenuStartOptions
+	MenuStartExit
+	MenuStartTrainer
+	MenuStartLocation
+	MenuStartPartyCount
+	MenuStartItemCount
+	MenuStartTrainerSummary
+
+	MenuOptionsTitle
+	MenuOptionsPanelTitle
+	MenuOptionsTextSpeed
+	MenuOptionsFrame
+	MenuOptionsLanguage
+	MenuOptionsRenderer
+	MenuOptionsCancel
+	MenuOptionsCancelBack
+	MenuOptionsSlow
+	MenuOptionsMid
+	MenuOptionsFast
+	MenuOptionsFrameClear
+	MenuOptionsFrameDouble
+	MenuOptionsFrameRound
+	MenuOptionsLanguageZH
+	MenuOptionsLanguageEN
+	MenuOptionsPreview
+	MenuOptionsFrameSamples
+	MenuOptionsFooter
+	MenuOptionsHint
+	MenuOptionsImmediate
+	MenuOptionsMilliseconds
+	MenuOptionsChangesApply
+
+	DialogueYes
+	DialogueNo
+	DialogueContinue
+	DialogueComplete
+	DialogueChoose
+	DialogueSelectedCount
+	DialogueSpeakerAhe
+	DialogueSpeakerVillager
+	DialogueSpeakerBridgeKeeper
+	DialogueSpeakerSign
+	DialogueSpeakerNarrator
+	DialogueHint
+
+	ErrorConfigRead
+	ErrorConfigParse
+	ErrorConfigField
+	ErrorConfigVersion
+	ErrorConfigWrite
+
 	messageCount
 )
 
