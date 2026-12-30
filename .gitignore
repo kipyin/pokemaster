@@ -1,0 +1,6 @@
+/bin/
+/pokemaster
+*.test
+*.out
+coverage.*
+.DS_Store
