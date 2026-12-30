@@ -9,6 +9,7 @@ import (
 	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/kipyin/pokemaster/internal/game"
+	"github.com/kipyin/pokemaster/internal/i18n"
 )
 
 const hudRows = 4
@@ -17,7 +18,7 @@ func (m *Model) draw() tea.View {
 	v := tea.View{AltScreen: true}
 	if m.width < 40 || m.height < 14 {
 		if m.width > 0 && m.height > 0 {
-			v.Content = ansi.Truncate("请将窗口放大到 40x14 以上", m.width, "")
+			v.Content = ansi.Truncate(m.locale.Text(i18n.Resize), m.width, "")
 		}
 		return v
 	}
@@ -27,7 +28,7 @@ func (m *Model) draw() tea.View {
 	x, y := (m.width-frame.Cols)/2, (h-frame.Rows)/2
 	var b strings.Builder
 	if frame.Image != nil {
-		// HP, menu selection and dialogue only change the HUD.
+		// The HUD can change language, HP or menu selection without replacing the image.
 		s := m.game.Snapshot
 		key := fmt.Sprintf("%d/%v/%d/%t/%d/%dx%d", s.Scene, s.Pos, s.Facing, s.Fighting(), s.Battle.Wild, frame.Cols, frame.Rows)
 		v.Images = []tea.Image{{
@@ -57,60 +58,98 @@ var (
 	keys   = panel.Foreground(lipgloss.Color("#a7c9de")).Background(lipgloss.Color("#243453"))
 )
 
-func health(name game.Species, hp, total int) string {
+func health(name string, hp, total int) string {
 	n := (hp*8 + total - 1) / total
 	return fmt.Sprintf("%s HP [%s%s] %d/%d", name, strings.Repeat("=", n), strings.Repeat(" ", 8-n), hp, total)
 }
 
+func speciesName(l i18n.Locale, species game.Species) string {
+	id := [...]i18n.ID{
+		game.Star: i18n.Star, game.Bud: i18n.Bud, game.Moth: i18n.Moth, game.Ray: i18n.Ray,
+	}[species]
+	return l.Text(id)
+}
+
+func hint(l i18n.Locale, s game.Snapshot) string {
+	msg := s.Message
+	switch msg.ID {
+	case i18n.Encounter:
+		return l.Format(msg.ID, speciesName(l, msg.Wild))
+	case i18n.Exchange:
+		return l.Format(msg.ID, l.Text(i18n.Star), msg.Hit, speciesName(l, msg.Wild), msg.Counter)
+	case i18n.Victory:
+		return l.Format(msg.ID, l.Text(i18n.Star), msg.Hit, speciesName(l, msg.Wild))
+	case i18n.Defeat:
+		return l.Format(msg.ID, l.Text(i18n.Star))
+	case i18n.None:
+		switch s.Ahead() {
+		case game.NPC:
+			return l.Text(i18n.Talk)
+		case game.Sign:
+			return l.Text(i18n.Read)
+		case game.Door:
+			return l.Text(i18n.EnterLab)
+		case game.Reeds:
+			return l.Text(i18n.TallGrass)
+		}
+		if s.Scene == game.Lab {
+			return l.Text(i18n.LabHint)
+		}
+		return l.Text(i18n.Welcome)
+	default:
+		return l.Text(msg.ID)
+	}
+}
+
+func (m *Model) controls() string {
+	s, l := m.game.Snapshot, m.locale
+	full, short := i18n.ExploreKeys, i18n.ExploreShort
+	menu, keysOnly := "", "WASD Space 1/2/3 L Q"
+	if s.Fighting() {
+		attack, run := l.Text(i18n.Attack), l.Text(i18n.Run)
+		if s.Battle.Flee {
+			menu = attack + " [" + run + "]  "
+		} else {
+			menu = "[" + attack + "] " + run + "  "
+		}
+		full, short, keysOnly = i18n.BattleKeys, i18n.BattleShort, "A/D Space 1/2/3 L Q"
+	} else if s.Message.ID != i18n.None {
+		full, short, keysOnly = i18n.DialogueKeys, i18n.DialogueShort, "Space 1/2/3 L Q"
+	}
+	for _, id := range []i18n.ID{full, short} {
+		if text := menu + l.Text(id); ansi.StringWidth(text) <= m.width-2 {
+			return text
+		}
+	}
+	return menu + keysOnly
+}
+
 func (m *Model) hud(label string) string {
-	s := m.game.Snapshot
-	name := "苔溪镇"
+	s, l := m.game.Snapshot, m.locale
+	name := l.Text(i18n.Town)
 	if s.Scene == game.Lab {
-		name = "研究所"
+		name = l.Text(i18n.Lab)
 	}
 	colors := "256"
 	if m.terminal.Profile == colorprofile.TrueColor {
 		colors = "RGB"
 	}
 	place := fmt.Sprintf("%s  (%d,%d)", name, s.Pos.X, s.Pos.Y)
-	stats, detail := health(game.Star, s.HP, game.MaxHP), ""
-	hint := "北边红屋可治疗，南边高草有野生精灵。"
-	controls := "WASD 移动 · Space 交互 · 1/2/3 切换渲染 · Q 退出"
-	if s.Scene == game.Lab {
-		hint = "找阿禾恢复体力，踩南边的黄垫出门。"
-	}
-	switch s.Ahead() {
-	case game.NPC:
-		hint = "Space  与面前的人交谈"
-	case game.Sign:
-		hint = "Space  阅读告示牌"
-	case game.Door:
-		hint = "向上走进研究所"
-	case game.Reeds:
-		hint = "前面是高草，小心遇敌。"
-	}
-	if s.Message != "" {
-		hint = s.Message
-		controls = "Space 继续 · 1/2/3 切换渲染 · Q 退出"
-	}
+	stats, detail := health(l.Text(i18n.Star), s.HP, game.MaxHP), ""
 	if s.Fighting() {
-		detail = health(s.Battle.Wild, s.Battle.HP, s.Battle.MaxHP)
-		hint = s.Battle.Log
-		menu := "[攻击]   逃跑 "
-		if s.Battle.Flee {
-			menu = " 攻击   [逃跑]"
-		}
-		controls = menu + "  A/D 选 · Space 确认 · 1/2/3 · Q 退出"
+		detail = health(speciesName(l, s.Battle.Wild), s.Battle.HP, s.Battle.MaxHP)
 	}
 	line := func(style lipgloss.Style, left, right string) string {
-		space := m.width - 2 - ansi.StringWidth(right)
+		width := max(0, m.width-2)
+		right = ansi.Truncate(right, width, "")
+		space := max(0, width-ansi.StringWidth(right))
 		left = ansi.Truncate(left, space, "")
-		return style.Render(" " + left + strings.Repeat(" ", space-ansi.StringWidth(left)) + right + " ")
+		return style.Render(" " + left + strings.Repeat(" ", max(0, space-ansi.StringWidth(left))) + right + " ")
 	}
 	return strings.Join([]string{
 		line(status, place, label+"  "+colors),
 		line(panel, stats, detail),
-		line(prompt, hint, ""),
-		line(keys, controls, ""),
+		line(prompt, hint(l, s), ""),
+		line(keys, m.controls(), ""),
 	}, "\n")
 }

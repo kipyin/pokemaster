@@ -72,7 +72,7 @@ kbcCccacacccbk..
 func arena(s game.Snapshot, cols, rows, density int) canvas {
 	w, h := min(cols, 120)*density, min(rows, 32)*2*density
 	c := newCanvas(w, h)
-	// Twilight above the creek, with two small islands below the portraits.
+	// Layer the dusk sky and creek behind the two islands.
 	c.rect(0, 0, w, h, 'n')
 	c.rect(0, h/3, w, h, 'i')
 	c.rect(0, h/2, w, h, 'p')
@@ -87,7 +87,7 @@ func arena(s game.Snapshot, cols, rows, density int) canvas {
 	}
 	scale := max(1, min(w/36, h/19))
 	stand := func(cx, base int, who game.Species) {
-		// Align portraits to terminal rows so a pair of pixels stays together in Chars.
+		// Keep each vertical pixel pair in one terminal row in Chars mode.
 		base -= base % 2
 		c.rect(cx-8*scale, base, 16*scale, 2*scale, 't')
 		c.rect(cx-9*scale, base, 18*scale, scale, 'm')
@@ -100,7 +100,7 @@ func arena(s game.Snapshot, cols, rows, density int) canvas {
 	return c
 }
 
-// The high-resolution sky has room for a crescent and a distant shoreline.
+// Only the high-resolution backdrop has room for the moon and distant shore.
 func (c canvas) horizon() {
 	water := c.height * 2 / 3
 	for x := 0; x < c.width; x += 2 {

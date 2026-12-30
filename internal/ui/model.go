@@ -1,3 +1,4 @@
+// Package ui connects Bubble Tea input and terminal capabilities to the game.
 package ui
 
 import (
@@ -9,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"github.com/kipyin/pokemaster/internal/game"
+	"github.com/kipyin/pokemaster/internal/i18n"
 	"github.com/kipyin/pokemaster/internal/render"
 )
 
@@ -35,27 +37,32 @@ type Model struct {
 	game          *game.Game
 	terminal      Terminal
 	mode          string
-	imageReady    bool
+	locale        i18n.Locale
+	imageProtocol tea.ImageProtocol
 	width, height int
 	now           func() time.Time
 	lastMove      time.Time
 	view          tea.View
 }
 
-func New(seed int64, mode string, t Terminal) *Model {
+func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
 	if mode == "auto" {
 		mode = "halfblock"
 		if t.Kitty {
 			mode = "kitty"
 		}
 	}
-	return &Model{game: game.New(seed), terminal: t, mode: mode, now: time.Now, view: tea.View{AltScreen: true}}
+	return &Model{
+		game: game.New(seed), terminal: t, mode: mode, locale: locale,
+		now: time.Now, view: tea.View{AltScreen: true},
+	}
 }
 
-// Forcing a text protocol also prevents an automatic Kitty query on unsupported terminals.
+// Protocol lets Bubble Tea verify direct Kitty and Ghostty connections.
+// Other terminals must never receive a Kitty probe.
 func (m *Model) Protocol() tea.ProgramOption {
 	if m.terminal.Kitty {
-		return tea.WithImageProtocol(tea.ImageProtocolKitty)
+		return tea.WithImageProtocol(tea.ImageProtocolAuto)
 	}
 	return tea.WithImageProtocol(tea.ImageProtocolHalfBlocks)
 }
@@ -74,24 +81,26 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
 	case tea.ImageSupportMsg:
-		m.imageReady = msg.Protocol == tea.ImageProtocolKitty
-		if !m.imageReady {
-			m.terminal.Kitty = false
-		}
+		m.imageProtocol = msg.Protocol
 	case tea.ColorProfileMsg:
 		if msg.Profile == m.terminal.Profile {
 			return m, nil
 		}
 		m.terminal.Profile = msg.Profile
 	case tea.KeyPressMsg:
-		before, mode := m.game.Snapshot, m.mode
-		switch unicode.ToLower(msg.Code) {
+		code := unicode.ToLower(msg.Code)
+		if code == 'c' && msg.Mod&tea.ModCtrl != 0 && msg.Mod&tea.ModAlt == 0 {
+			return m, tea.Quit
+		}
+		if msg.Mod&(tea.ModCtrl|tea.ModAlt) != 0 {
+			return m, nil
+		}
+		before, mode, locale := m.game.Snapshot, m.mode, m.locale
+		switch code {
 		case 'q':
 			return m, tea.Quit
-		case 'c':
-			if msg.Mod&tea.ModCtrl != 0 {
-				return m, tea.Quit
-			}
+		case 'l':
+			m.locale = m.locale.Toggle()
 		case '1':
 			m.mode = "kitty"
 		case '2':
@@ -109,7 +118,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case 'd', tea.KeyRight:
 			m.move(game.Right)
 		}
-		if mode == m.mode && before == m.game.Snapshot {
+		if mode == m.mode && locale == m.locale && before == m.game.Snapshot {
 			return m, nil
 		}
 	default:
@@ -120,29 +129,36 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) move(d game.Direction) {
-	if !m.game.Fighting() {
-		now := m.now()
-		if now.Sub(m.lastMove) < 95*time.Millisecond {
-			return
-		}
+	if m.game.Fighting() {
+		m.game.Move(d)
+		return
+	}
+	now := m.now()
+	if now.Sub(m.lastMove) < 95*time.Millisecond {
+		return
+	}
+	pos, facing := m.game.Pos, m.game.Facing
+	m.game.Move(d)
+	if m.game.Pos != pos || m.game.Facing != facing {
 		m.lastMove = now
 	}
-	m.game.Move(d)
 }
 
 func (m *Model) renderer() (render.Renderer, string) {
 	switch m.mode {
 	case "kitty":
 		if m.terminal.Kitty {
-			if !m.imageReady {
-				return render.HalfBlock, "Kitty 准备中 > 2 Half-Block"
+			switch m.imageProtocol {
+			case tea.ImageProtocolAuto:
+				return render.HalfBlock, m.locale.Format(i18n.Probing, m.locale.Text(i18n.HalfBlock))
+			case tea.ImageProtocolKitty:
+				return render.Kitty, m.locale.Text(i18n.Kitty)
 			}
-			return render.Kitty, "1 Kitty"
 		}
-		return render.HalfBlock, "Kitty 不支持 > 2 Half-Block"
+		return render.HalfBlock, m.locale.Format(i18n.Unsupported, m.locale.Text(i18n.HalfBlock))
 	case "chars":
-		return render.Chars, "3 Chars"
+		return render.Chars, m.locale.Text(i18n.Chars)
 	default:
-		return render.HalfBlock, "2 Half-Block"
+		return render.HalfBlock, m.locale.Text(i18n.HalfBlock)
 	}
 }

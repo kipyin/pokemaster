@@ -1,6 +1,6 @@
 package game
 
-import "fmt"
+import "github.com/kipyin/pokemaster/internal/i18n"
 
 type Species int
 
@@ -11,15 +11,10 @@ const (
 	Star
 )
 
-func (s Species) String() string {
-	return [...]string{"芽栗", "烛蛾", "泡鳐", "星团"}[s]
-}
-
 type Battle struct {
 	Wild      Species
 	HP, MaxHP int
 	Flee      bool
-	Log       string
 }
 
 func (s Snapshot) Fighting() bool { return s.Battle.HP > 0 }
@@ -30,13 +25,14 @@ func (g *Game) encounter() {
 	}
 	wild := Species(g.rng.Intn(3))
 	hp := 14 + g.rng.Intn(7)
-	g.Battle = Battle{Wild: wild, HP: hp, MaxHP: hp, Log: fmt.Sprintf("草丛沙沙作响，野生的%s出现了！", wild)}
+	g.Battle = Battle{Wild: wild, HP: hp, MaxHP: hp}
+	g.Message = Message{ID: i18n.Encounter, Wild: wild}
 }
 
 func (g *Game) turn() {
 	b := &g.Battle
 	if b.Flee {
-		g.Message = "逃跑成功。你们悄悄绕开了高草。"
+		g.Message = Message{ID: i18n.Escaped}
 		g.Battle = Battle{}
 		return
 	}
@@ -44,7 +40,7 @@ func (g *Game) turn() {
 	hit := 6 + g.rng.Intn(4)
 	b.HP -= hit
 	if b.HP <= 0 {
-		g.Message = fmt.Sprintf("胜利！星团打出 %d 点伤害，%s溜走了。", hit, b.Wild)
+		g.Message = Message{ID: i18n.Victory, Wild: b.Wild, Hit: hit}
 		g.Battle = Battle{}
 		return
 	}
@@ -53,9 +49,9 @@ func (g *Game) turn() {
 	g.HP -= counter
 	if g.HP <= 0 {
 		g.HP = 1
-		g.Message = "落败了，星团只剩 1 HP。去红屋找阿禾吧。"
+		g.Message = Message{ID: i18n.Defeat}
 		g.Battle = Battle{}
 		return
 	}
-	b.Log = fmt.Sprintf("星团造成 %d 点伤害，%s反击了 %d 点。", hit, b.Wild, counter)
+	g.Message = Message{ID: i18n.Exchange, Wild: b.Wild, Hit: hit, Counter: counter}
 }

@@ -1,52 +1,83 @@
-# Pokemaster · 苔溪镇
+# Pokemaster
 
-用 Go、Bubble Tea v2 和 Lip Gloss v2 写的终端地图原型。带着星团过桥、探访研究所，或到高草里找芽栗、烛蛾和泡鳐。地图、人物和精灵都由 Go 代码绘制，运行时只需一个可执行文件。
+Pokemaster is a playable terminal RPG prototype with three interchangeable renderers.
+Explore Mossbrook Town with Twinkle, cross the creek, and look for Budnut, Wickmoth and Bubbleray in the tall grass.
+The game draws every tile and portrait in Go, so you only need the executable to play.
 
-## 运行
+## Build and play
 
-需要 Go 1.26 或更高版本。建议在 UTF-8 终端里从 80×24 开始。
+Use Go 1.26 or later and a UTF-8 terminal.
+Start at 80×24 for a comfortable view.
+The HUD switches to shorter key hints as the window narrows.
+Below 40×14, the game asks you to enlarge the window.
 
 ```sh
 go build -o bin/pokemaster ./cmd/pokemaster
-./bin/pokemaster --renderer auto --seed 3
+./bin/pokemaster --renderer auto --lang en --seed 3
 ```
 
-- `--renderer auto|kitty|halfblock|chars` 决定启动档位，默认 `auto`。游戏中可随时切换。
-- `--seed <整数>` 固定遇敌、野生精灵和伤害序列。省略时使用当前时间。切换渲染或调整窗口不会消耗随机数。
-
-| 按键 | 操作 |
-| --- | --- |
-| WASD 或方向键 | 每次走一格，连续移动间隔至少 95 毫秒。撞到障碍时仍会转向 |
-| Space、Enter 或 E | 与面前的人交谈、读牌、关闭对话或确认战斗指令 |
-| A / D 或左右方向键 | 战斗中选择攻击或逃跑 |
-| 1 / 2 / 3 | 在地图、对话或战斗中切换画面，底栏显示生效档位和颜色模式 |
-| Q 或 Ctrl+C | 退出并恢复终端 |
-
-## 两条试玩路线
-
-- **进屋和治疗**。出生点为 `(17,13)`。向上走两格进红屋，继续向上走到阿禾面前，按 E 回满 HP，再按一次关闭。踩南边的黄色地垫，回到门口 `(17,12)`。门外左边是小满，右边是告示牌。
-- **遇敌和返回**。用 `--seed 3` 重新启动，从出生点向下走三格进入高草。按 1、2、3 比较同一场战斗，再按 Space 攻击，观察双方 HP 和战报。按 D 再按 Space 逃跑，或继续攻击至分胜负。战后停在 `(17,16)`，按确认键继续。落败会保留 1 HP，可回研究所治疗。换成 `--seed 1` 走同样三格可安全通过。
-
-## 对比三档画面
-
-| 档位 | 每瓦片占用 | 观察重点 |
+| Flag | Default | Effect |
 | --- | --- | --- |
-| 1 Kitty | 4 列 × 2 行 | 16×16 像素瓦片、屋顶和水纹、主角朝向与双精灵立绘 |
-| 2 Half-Block | 4 列 × 2 行 | 4×4 像素图案，用 `▀` 拼接上下两色，同色用背景空格。80×24 能看到 20×10 格 |
-| 3 Chars | 2 列 × 1 行 | 背景色与单宽 ASCII。主角为 `@` 加朝向，`&` 是 NPC，`!` 是告示牌，`vv` 是高草或室内出口 |
+| `--renderer auto\|kitty\|halfblock\|chars` | `auto` | Choose the initial renderer. Auto checks for Kitty graphics on a direct Ghostty or Kitty connection and starts in Half-Block elsewhere. |
+| `--seed <integer>` | Current time | Repeat the sequence of encounters, species, HP and damage rolls for the same moves. |
+| `--lang auto\|en\|zh` | `auto` | Choose English or Simplified Chinese. Auto checks `LC_ALL`, `LC_MESSAGES` and `LANG` in order. If the first nonempty value starts with `zh`, the game uses Chinese. Otherwise it uses English. |
 
-**Ghostty 1.4.0**。直连时默认 Kitty，等待终端报告图像尺寸期间先显示半块。站在原地轮换三档，再沿石板路往右过桥。观察切档后的图片清除、连续移动和镜头跟随。
+## Controls
 
-**macOS Terminal.app 2.15**。默认半块。用 Menlo 比较水面和高草边缘，若有水平接缝，按 3 看纯字符档。按 1 或以 `--renderer kitty` 启动，底栏应提示 Kitty 不支持并继续显示半块。颜色按 `COLORTERM=truecolor` 或 `24bit` 启用 RGB，未声明时按 256 色处理。
+| Keys | Action |
+| --- | --- |
+| WASD or arrow keys | Walk one tile. A blocked step can still turn you. Steps and turns are spaced at least 95 ms apart. |
+| Space, Enter or E | Talk to the person or read the sign in front of you, close a message, or confirm a battle action. |
+| A, W, Left or Up | Select **Attack** in battle. |
+| D, S, Right or Down | Select **Run** in battle. |
+| 1 / 2 / 3 | Switch to Kitty, Half-Block or Chars, including during dialogue and battles. |
+| L or l | Switch languages immediately, even while reading a message or choosing an action. |
+| Q or Ctrl+C | Quit and restore the terminal. |
 
-图像只在识别出的直连 Ghostty 或 Kitty TTY 上启用。SSH、tmux、screen 和未知终端按文本路径处理。两端都可在地图和战斗中把窗口从 60×20 拉到超宽再缩回，检查坐标、菜单、战斗 HP 和退出后的光标。小于 40×14 会显示放大提示。
+## Try a repeatable encounter
 
-## 检查
+1. Start with `--seed 3` at `(17,13)`. Walk south three times. A wild Bubbleray with 16 HP appears at `(17,16)`.
+2. Press **1**, **2** and **3** to compare the same battle. Press **Space** to attack, then **L** to read the same damage report in the other language.
+3. Press **D** and **Space** to run, or attack once more to win. You stay at `(17,16)`. Press **Space** to resume walking. A defeat leaves Twinkle with 1 HP.
+4. Walk north five times to enter the red house, then three more times to face Ahe. Press **E** to heal and **E** again to close the dialogue. Walk south four times to leave via the yellow mat. You return to `(17,12)`, between Xiaoman and the sign.
+
+For a quiet walk, restart with `--seed 1` and take the same three steps south.
+Resizing and switching languages or renderers consume no random numbers.
+
+## Compare the renderers
+
+| Key | Renderer | Tile size in cells | What to look for |
+| --- | --- | --- | --- |
+| 1 | Kitty | 4 × 2 | The 16×16 pixel tiles show roof shingles, ripples and the direction the player faces. Compare the two portraits in battle. |
+| 2 | Half-Block | 4 × 2 | Each 4×4 tile uses `▀` to stack two colors in a cell. Solid pairs use a background fill. An 80×24 window shows 20×10 tiles. |
+| 3 | Chars | 2 × 1 | ASCII glyphs on colored backgrounds. Look for `@` with a direction marker, `&` for people, `!` for signs and `vv` for tall grass or the lab exit. |
+
+**Ghostty.** Connect directly and start in auto mode.
+Half-Block keeps the map visible until Bubble Tea confirms Kitty graphics support.
+Cycle through all three modes at spawn, then follow the road east across the bridge.
+Watch the camera follow the player and check that the old image clears on each switch.
+
+**macOS Terminal.app.** Auto starts in Half-Block.
+Compare water and grass edges in Menlo, then press **3** to check for gaps between rows.
+Press **1** or launch with `--renderer kitty` to see the fallback notice.
+The game stays in Half-Block and sends no Kitty graphics commands.
+It uses RGB if `COLORTERM` is `truecolor` or `24bit`, otherwise 256 colors.
+
+SSH connections, tmux, screen and unrecognized terminals also use text output.
+On either terminal, resize from 60×20 to a wide window and back during a battle.
+Check that the coordinates, HP and menu selection stay put.
+
+## Code layout
+
+- `cmd/pokemaster` parses flags and starts Bubble Tea v2.
+- `internal/game` owns the maps, movement, combat and seeded random generator. Snapshots hold message IDs and combat values so an open message can be translated again.
+- `internal/i18n` handles locale selection and the two built-in catalogs. It uses only the Go standard library and is the only local dependency of `internal/game`.
+- `internal/render` turns the same snapshot into an RGBA image or a grid of terminal cells.
+- `internal/ui` handles input, terminal capabilities and resizing. It formats the HUD with Lip Gloss v2 and measures text in terminal columns.
 
 ```sh
 go test ./...
 go test -race ./...
 go vet ./...
+go test -count=10 ./internal/ui
 ```
-
-`internal/game` 只依赖 Go 标准库。`internal/render` 把同一份快照画成 RGBA 帧或终端文本，`internal/ui` 负责窗口、输入、图像协议和 HUD。

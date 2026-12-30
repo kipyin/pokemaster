@@ -1,8 +1,11 @@
+// Package game owns the world, combat rules and seeded random sequence.
 package game
 
 import (
 	"image"
 	"math/rand"
+
+	"github.com/kipyin/pokemaster/internal/i18n"
 )
 
 type Tile byte
@@ -119,10 +122,18 @@ func (d Direction) offset() image.Point {
 
 const MaxHP = 32
 
+// Message keeps the current dialogue or combat report comparable and
+// translatable, even after a finishing blow clears the battle.
+type Message struct {
+	ID           i18n.ID
+	Wild         Species
+	Hit, Counter int
+}
+
 type Snapshot struct {
 	Battle  Battle
 	HP      int
-	Message string
+	Message Message
 	Scene   Scene
 	Pos     image.Point
 	Facing  Direction
@@ -141,11 +152,11 @@ func New(seed int64) *Game {
 }
 
 func (g *Game) Move(d Direction) {
-	if g.Message != "" {
-		return
-	}
 	if g.Fighting() {
 		g.Battle.Flee = d == Right || d == Down
+		return
+	}
+	if g.Message.ID != i18n.None {
 		return
 	}
 	g.Facing = d
@@ -166,25 +177,25 @@ func (g *Game) Move(d Direction) {
 func (s Snapshot) Ahead() Tile { return s.Scene.Tile(s.Pos.Add(s.Facing.offset())) }
 
 func (g *Game) Confirm() {
-	if g.Message != "" {
-		g.Message = ""
-		return
-	}
 	if g.Fighting() {
 		g.turn()
 		return
 	}
+	if g.Message.ID != i18n.None {
+		g.Message = Message{}
+		return
+	}
 	switch g.Ahead() {
 	case Sign:
-		g.Message = "苔溪研究所  /  进红屋找阿禾治疗。"
+		g.Message = Message{ID: i18n.Sign}
 	case NPC:
 		if g.Scene == Lab {
 			g.HP = MaxHP
-			g.Message = "阿禾  /  好啦，小家伙又精神了！HP 已回满。"
+			g.Message = Message{ID: i18n.Healed}
 		} else if g.Pos.X > 25 {
-			g.Message = "桥守  /  沿溪往南走，还有一座木桥。"
+			g.Message = Message{ID: i18n.BridgeKeeper}
 		} else {
-			g.Message = "小满  /  听，南边的高草里有东西在动。"
+			g.Message = Message{ID: i18n.Villager}
 		}
 	}
 }

@@ -1,4 +1,4 @@
-// Package render draws the playfield in terminal cells. The HUD lives in ui.
+// Package render draws a game snapshot as a pixel image or a grid of terminal cells.
 package render
 
 import (
@@ -18,7 +18,7 @@ type Frame struct {
 	Image      *image.RGBA
 }
 
-// Palette indices double as the paint codes used by sprite and tile patterns.
+// Each byte in a sprite or tile pattern selects a palette color.
 var palette = map[byte]uint32{
 	'k': 0x17233d, 'n': 0x2b3960, 'i': 0x64589d, 'p': 0xb894df,
 	'w': 0xfffdf0, 's': 0xf7edc8, 'Y': 0xffe991, 'y': 0xffc344, 'o': 0xee8738,
@@ -59,7 +59,7 @@ func (c canvas) rect(x, y, w, h int, ink byte) {
 	}
 }
 
-// Dots leave the terrain under the sprite visible.
+// A dot lets the terrain show through the sprite.
 func (c canvas) stamp(x, y, scale int, pattern string) {
 	origin := x
 	for j := 0; j < len(pattern); j++ {
@@ -81,7 +81,7 @@ func Kitty(s game.Snapshot, cols, rows int) Frame {
 		return Frame{}
 	}
 	c := playfield(s, cols, rows, 16)
-	// Expand the indexed pixels before handing the immutable frame to Tea.
+	// Double each pixel in both dimensions before handing the frame to Bubble Tea.
 	const scale = 2
 	img := image.NewRGBA(image.Rect(0, 0, c.width*scale, c.height*scale))
 	for y := range img.Rect.Dy() {
@@ -93,8 +93,8 @@ func Kitty(s game.Snapshot, cols, rows int) Frame {
 	return Frame{Cols: img.Rect.Dx() / 8, Rows: img.Rect.Dy() / 16, Image: img}
 }
 
-// Only emit SGR changes. A solid pair needs no foreground glyph, avoiding
-// font-dependent gaps between equal-colored rows.
+// Cache the active colors to avoid redundant SGR sequences. A space filled
+// with the background color avoids seams between matching half blocks.
 type textGrid struct {
 	strings.Builder
 	fg, bg byte

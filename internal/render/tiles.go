@@ -11,7 +11,7 @@ type tileArt struct {
 	glyph, mini, detail string
 }
 
-// Each row provides the same landmark at three different resolutions.
+// Each tile has an ASCII glyph and patterns for the two pixel resolutions.
 var tiles = map[game.Tile]tileArt{
 	game.Grass: {'g', 'm', "  ", "", ""},
 	game.Flowers: {'g', 'w', "* ", "....\n.w..\n..y.\n.m..",

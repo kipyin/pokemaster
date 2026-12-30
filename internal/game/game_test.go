@@ -4,8 +4,9 @@ import (
 	"bytes"
 	"image"
 	"os/exec"
-	"strings"
 	"testing"
+
+	"github.com/kipyin/pokemaster/internal/i18n"
 )
 
 func TestTownWalkAndLabRoundTrip(t *testing.T) {
@@ -44,7 +45,7 @@ func TestCollisionAndInteraction(t *testing.T) {
 		}
 		if tc.obstacle == NPC || tc.obstacle == Sign {
 			g.Confirm()
-			if g.Message == "" {
+			if g.Message.ID == i18n.None {
 				t.Fatalf("silent %c", tc.obstacle)
 			}
 			g.Move(Down)
@@ -52,7 +53,7 @@ func TestCollisionAndInteraction(t *testing.T) {
 				t.Fatal("moved during dialogue")
 			}
 			g.Confirm()
-			if g.Message != "" {
+			if g.Message.ID != i18n.None {
 				t.Fatal("dialogue still open")
 			}
 		}
@@ -81,7 +82,7 @@ func TestLabHeals(t *testing.T) {
 		g.Move(Up)
 	}
 	g.Confirm()
-	if g.Message == "" || g.HP != MaxHP || g.Pos != image.Pt(7, 6) {
+	if g.Message.ID != i18n.Healed || g.HP != MaxHP || g.Pos != image.Pt(7, 6) {
 		t.Fatal(g.Snapshot)
 	}
 }
@@ -105,46 +106,54 @@ func TestCameraClamps(t *testing.T) {
 	}
 }
 
-func TestOnlyStandardLibraryDependencies(t *testing.T) {
-	out, err := exec.Command("go", "list", "-deps", "-f", `{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}`, ".").CombinedOutput()
+func TestGameAndI18nUseOnlyStandardLibrary(t *testing.T) {
+	// Naming both packages makes every other transitive import a dependency.
+	const unexpected = `{{if and .DepOnly (not .Standard)}}{{.ImportPath}}{{end}}`
+	out, err := exec.Command("go", "list", "-deps", "-f", unexpected, ".", "../i18n").CombinedOutput()
 	if err != nil || len(bytes.TrimSpace(out)) != 0 {
 		t.Fatalf("game dependencies: %s %v", out, err)
 	}
 }
 
 func TestSeededEncounterAndReturn(t *testing.T) {
-	for _, outcome := range []string{"逃跑", "胜利", "落败"} {
-		t.Run(outcome, func(t *testing.T) {
+	for name, outcome := range map[string]i18n.ID{"escape": i18n.Escaped, "victory": i18n.Victory, "defeat": i18n.Defeat} {
+		t.Run(name, func(t *testing.T) {
 			g := New(3)
 			for range 3 {
 				g.Move(Down)
 			}
-			if !g.Fighting() || g.Battle.Wild != Ray || g.Battle.HP != 16 || g.Pos != image.Pt(17, 16) || g.Battle.Log == "" {
+			if !g.Fighting() || g.Battle.Wild != Ray || g.Battle.HP != 16 || g.Pos != image.Pt(17, 16) {
+				t.Fatal(g.Snapshot)
+			}
+			if g.Message != (Message{ID: i18n.Encounter, Wild: Ray}) {
 				t.Fatal(g.Snapshot)
 			}
 			before := g.Snapshot
 			switch outcome {
-			case "逃跑":
+			case i18n.Escaped:
 				g.Move(Right)
 				g.Confirm()
 				if g.HP != before.HP {
 					t.Fatal("lost HP on escape")
 				}
-			case "胜利":
+			case i18n.Victory:
 				g.Confirm()
-				if !g.Fighting() || g.HP >= before.HP || g.Battle.HP >= before.Battle.HP || g.Battle.Log == before.Battle.Log {
+				if !g.Fighting() || g.HP >= before.HP || g.Battle.HP >= before.Battle.HP {
 					t.Fatal(g.Snapshot)
 				}
-				for range 6 {
-					if g.Fighting() {
-						g.Confirm()
-					}
+				want := Message{ID: i18n.Exchange, Wild: Ray, Hit: before.Battle.HP - g.Battle.HP, Counter: before.HP - g.HP}
+				if g.Message != want {
+					t.Fatalf("combat report = %+v, want %+v", g.Message, want)
 				}
-			case "落败":
+				g.Confirm()
+				if g.Message != (Message{ID: i18n.Victory, Wild: Ray, Hit: 9}) {
+					t.Fatal(g.Message)
+				}
+			case i18n.Defeat:
 				g.HP = 1
 				g.Confirm()
 			}
-			if g.Fighting() || !strings.Contains(g.Message, outcome) || g.Pos != before.Pos || g.Scene != before.Scene || g.Facing != before.Facing || g.HP < 1 {
+			if g.Fighting() || g.Message.ID != outcome || g.Pos != before.Pos || g.Scene != before.Scene || g.Facing != before.Facing || g.HP < 1 {
 				t.Fatal(g.Snapshot)
 			}
 			g.Confirm()
