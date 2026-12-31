@@ -42,11 +42,11 @@ func Path() (string, error) {
 }
 
 type rawConfig struct {
-	Version   *int    `json:"version"`
-	TextSpeed *string `json:"text_speed"`
-	Frame     *int    `json:"frame"`
-	Language  *string `json:"language"`
-	Renderer  *string `json:"renderer"`
+	Version   json.RawMessage `json:"version"`
+	TextSpeed json.RawMessage `json:"text_speed"`
+	Frame     json.RawMessage `json:"frame"`
+	Language  json.RawMessage `json:"language"`
+	Renderer  json.RawMessage `json:"renderer"`
 }
 
 // Load reads path. A missing file returns defaults with no error. Unknown keys
@@ -59,47 +59,44 @@ func Load(path string) (Config, error) {
 		}
 		return Config{}, fmt.Errorf("cannot read config file %s: %w", path, err)
 	}
-	var raw rawConfig
+	var raw *rawConfig
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return Config{}, fmt.Errorf("config file %s is not valid JSON: %w", path, err)
 	}
+	if raw == nil {
+		return Config{}, fmt.Errorf("config file %s: expected an object, got null", path)
+	}
 	cfg := Default()
-	if raw.Version != nil {
-		if *raw.Version != Version {
-			return Config{}, fmt.Errorf("config file %s: unsupported version %d", path, *raw.Version)
+	for _, field := range []struct {
+		name string
+		data json.RawMessage
+		dst  any
+	}{
+		{"version", raw.Version, &cfg.Version},
+		{"text_speed", raw.TextSpeed, &cfg.TextSpeed},
+		{"frame", raw.Frame, &cfg.Frame},
+		{"language", raw.Language, &cfg.Language},
+		{"renderer", raw.Renderer, &cfg.Renderer},
+	} {
+		if field.data == nil {
+			continue
 		}
-		cfg.Version = *raw.Version
+		if string(field.data) == "null" {
+			return Config{}, fmt.Errorf("config file %s: invalid %s value null", path, field.name)
+		}
+		if err := json.Unmarshal(field.data, field.dst); err != nil {
+			return Config{}, fmt.Errorf("config file %s is not valid JSON: invalid %s value %s: %w", path, field.name, field.data, err)
+		}
 	}
-	if raw.TextSpeed != nil {
-		if !validTextSpeed(*raw.TextSpeed) {
-			return Config{}, fmt.Errorf("config file %s: invalid text_speed value %q", path, *raw.TextSpeed)
-		}
-		cfg.TextSpeed = *raw.TextSpeed
-	}
-	if raw.Frame != nil {
-		if !validFrame(*raw.Frame) {
-			return Config{}, fmt.Errorf("config file %s: invalid frame value %d", path, *raw.Frame)
-		}
-		cfg.Frame = *raw.Frame
-	}
-	if raw.Language != nil {
-		if !validLanguage(*raw.Language) {
-			return Config{}, fmt.Errorf("config file %s: invalid language value %q", path, *raw.Language)
-		}
-		cfg.Language = *raw.Language
-	}
-	if raw.Renderer != nil {
-		if !validRenderer(*raw.Renderer) {
-			return Config{}, fmt.Errorf("config file %s: invalid renderer value %q", path, *raw.Renderer)
-		}
-		cfg.Renderer = *raw.Renderer
+	if err := validate(path, cfg, raw.Language != nil); err != nil {
+		return Config{}, err
 	}
 	return cfg, nil
 }
 
 // Save validates cfg and writes it atomically through a same-directory temp file and rename.
 func Save(path string, cfg Config) error {
-	if err := validate(path, cfg); err != nil {
+	if err := validate(path, cfg, true); err != nil {
 		return err
 	}
 	dir := filepath.Dir(path)
@@ -135,7 +132,7 @@ func Save(path string, cfg Config) error {
 	return nil
 }
 
-func validate(path string, cfg Config) error {
+func validate(path string, cfg Config, languageSet bool) error {
 	if cfg.Version != Version {
 		return fmt.Errorf("config file %s: unsupported version %d", path, cfg.Version)
 	}
@@ -145,7 +142,7 @@ func validate(path string, cfg Config) error {
 	if !validFrame(cfg.Frame) {
 		return fmt.Errorf("config file %s: invalid frame value %d", path, cfg.Frame)
 	}
-	if !validLanguage(cfg.Language) {
+	if languageSet && !validLanguage(cfg.Language) {
 		return fmt.Errorf("config file %s: invalid language value %q", path, cfg.Language)
 	}
 	if !validRenderer(cfg.Renderer) {

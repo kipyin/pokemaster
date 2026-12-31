@@ -23,18 +23,31 @@ func TestRunFailsFastOnInvalidConfig(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`{"frame":9}`), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	var stderr bytes.Buffer
-	if code := run(nil, &stderr); code == 0 {
-		t.Fatal("invalid config exited zero")
-	}
-	out := stderr.String()
-	for _, want := range []string{path, "frame", "9"} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("stderr %q missing %q", out, want)
-		}
+	for _, tc := range []struct {
+		body  string
+		args  []string
+		field string
+		value string
+	}{
+		{`{"frame":9}`, nil, "frame", "9"},
+		{`{"language":null}`, []string{"--lang", "en"}, "language", "null"},
+		{`{"renderer":null}`, []string{"--renderer", "chars"}, "renderer", "null"},
+		{`null`, nil, "object", "null"},
+	} {
+		t.Run(tc.field, func(t *testing.T) {
+			if err := os.WriteFile(path, []byte(tc.body), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			var stderr bytes.Buffer
+			if code := run(tc.args, &stderr); code != 2 {
+				t.Fatalf("invalid config exited %d, want 2: %s", code, &stderr)
+			}
+			for _, want := range []string{path, tc.field, tc.value} {
+				if !strings.Contains(stderr.String(), want) {
+					t.Fatalf("stderr %q missing %q", stderr.String(), want)
+				}
+			}
+		})
 	}
 }
 

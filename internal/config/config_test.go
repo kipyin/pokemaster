@@ -26,7 +26,7 @@ func TestLoadMissingReturnsDefaults(t *testing.T) {
 
 func TestLoadValidIgnoresUnknownKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.json")
-	data := `{"version":1,"text_speed":"fast","frame":2,"language":"en","renderer":"chars","future_option":true,"nested":{"x":1}}`
+	data := `{"version":1,"text_speed":"fast","frame":2,"language":"en","renderer":"chars","future_option":true,"unknown":null,"nested":{"x":1,"frame":null}}`
 	if err := os.WriteFile(path, []byte(data), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -92,6 +92,11 @@ func TestLoadInvalidFields(t *testing.T) {
 		{"language", `{"language":"fr"}`, "language", "fr", "invalid language value"},
 		{"language-empty", `{"language":""}`, "language", "", "invalid language value"},
 		{"renderer", `{"renderer":"halfblock"}`, "renderer", "halfblock", "invalid renderer value"},
+		{"version-null", `{"version":null}`, "version", "null", "invalid version value"},
+		{"text_speed-null", `{"text_speed":null}`, "text_speed", "null", "invalid text_speed value"},
+		{"frame-null", `{"frame": null }`, "frame", "null", "invalid frame value"},
+		{"language-null", `{"language":null}`, "language", "null", "invalid language value"},
+		{"renderer-null", `{"renderer":null}`, "renderer", "null", "invalid renderer value"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,8 +108,12 @@ func TestLoadInvalidFields(t *testing.T) {
 			if err == nil {
 				t.Fatal("Load accepted invalid config")
 			}
-			for _, want := range []string{path, tc.field, tc.value, tc.message} {
-				if !strings.Contains(err.Error(), want) {
+			_, detail, found := strings.Cut(err.Error(), path)
+			if !found {
+				t.Fatalf("error %q missing path %q", err, path)
+			}
+			for _, want := range []string{tc.field, tc.value, tc.message} {
+				if !strings.Contains(detail, want) {
 					t.Fatalf("error %q missing %q", err, want)
 				}
 			}
@@ -223,5 +232,15 @@ func TestStdlibOnlyDependencies(t *testing.T) {
 		if strings.Contains(first, ".") {
 			t.Errorf("config imports non-stdlib package %s", imp)
 		}
+	}
+}
+
+func TestLoadRejectsNull(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(" \nnull\t"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "null") {
+		t.Fatalf("Load null error = %v", err)
 	}
 }
