@@ -140,6 +140,14 @@ const (
 	MenuOptionsImmediate
 	MenuOptionsMilliseconds
 	MenuOptionsChangesApply
+	MenuOptionsHintCompact
+	MenuOptionsPreviewHint
+	MenuOptionsRendererKitty
+	MenuOptionsRendererHalf
+	MenuOptionsRendererChars
+	MenuOptionsLangShort
+	MenuOptionsSampleText
+	MenuOptionsFooterRight
 
 	DialogueYes
 	DialogueNo

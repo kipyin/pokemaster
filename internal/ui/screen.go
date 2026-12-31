@@ -67,7 +67,7 @@ func (s *confirmScreen) Key(m *Model, code rune) (bool, tea.Cmd) {
 
 func (s *confirmScreen) Render(m *Model, base string) string {
 	l := m.layout()
-	chrome := NewChrome(FrameClear, m.terminal.Profile, m.terminal.AmbiguousWide)
+	chrome := m.chrome()
 	block := m.renderYesNoBlock(s.dialogue, l, chrome)
 	lines := strings.Split(base, "\n")
 	top := max(0, len(lines)-len(block))
@@ -88,7 +88,7 @@ func (s *panelScreen) Key(m *Model, code rune) (bool, tea.Cmd) {
 }
 
 func (s *panelScreen) Render(m *Model, base string) string {
-	chrome := NewChrome(FrameClear, m.terminal.Profile, m.terminal.AmbiguousWide)
+	chrome := m.chrome()
 	width := min(46, m.width-4)
 	if width < 12 {
 		width = max(10, m.width-2)

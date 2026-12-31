@@ -92,6 +92,15 @@ var chinese = [messageCount]string{
 	MenuOptionsMilliseconds: "%d ms/字",
 	MenuOptionsChangesApply: "更改即时生效",
 
+	MenuOptionsHintCompact:   "A/D 调整  X 返回",
+	MenuOptionsPreviewHint:   "L 语言 · 1/2/3 画面",
+	MenuOptionsRendererKitty: "Kitty",
+	MenuOptionsRendererHalf:  "半块",
+	MenuOptionsRendererChars: "字符",
+	MenuOptionsLangShort:     "语言",
+	MenuOptionsSampleText:    "你好！",
+	MenuOptionsFooterRight:   "Esc/X 返回",
+
 	DialogueYes:                 "是",
 	DialogueNo:                  "否",
 	DialogueContinue:            "继续",

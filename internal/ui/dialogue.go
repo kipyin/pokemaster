@@ -38,6 +38,17 @@ func (s TextSpeed) Interval() time.Duration {
 	return time.Duration(s.Milliseconds()) * time.Millisecond
 }
 
+func (s TextSpeed) String() string {
+	switch s {
+	case TextSpeedSlow:
+		return "slow"
+	case TextSpeedFast:
+		return "fast"
+	default:
+		return "mid"
+	}
+}
+
 // Speaker selects the title color used by a dialogue box.
 type Speaker int
 

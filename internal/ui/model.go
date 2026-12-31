@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/kipyin/pokemaster/internal/config"
 	"github.com/kipyin/pokemaster/internal/game"
 	"github.com/kipyin/pokemaster/internal/i18n"
 	"github.com/kipyin/pokemaster/internal/render"
@@ -45,20 +46,25 @@ func envFlag(key string) bool {
 }
 
 type Model struct {
-	game            *game.Game
-	terminal        Terminal
-	mode            string
-	locale          i18n.Locale
-	imageProtocol   tea.ImageProtocol
-	width, height   int
-	now             func() time.Time
-	lastMove        time.Time
-	view            tea.View
-	textSpeed       TextSpeed
-	dialogue        *Dialogue
-	screens         []Screen
-	screenFactories map[string]func() Screen
-	startProviders  []StartProvider
+	game             *game.Game
+	terminal         Terminal
+	mode             string
+	locale           i18n.Locale
+	imageProtocol    tea.ImageProtocol
+	width, height    int
+	now              func() time.Time
+	lastMove         time.Time
+	view             tea.View
+	textSpeed        TextSpeed
+	frame            Frame
+	dialogue         *Dialogue
+	screens          []Screen
+	screenFactories  map[string]func() Screen
+	startProviders   []StartProvider
+	configPath       string
+	baseConfig       config.Config
+	langOverride     bool
+	rendererOverride bool
 }
 
 func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
@@ -70,9 +76,9 @@ func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
 	}
 	m := &Model{
 		game: game.New(seed), terminal: t, mode: mode, locale: locale,
-		now: time.Now, view: tea.View{AltScreen: true}, textSpeed: TextSpeedMid,
+		now: time.Now, view: tea.View{AltScreen: true}, textSpeed: TextSpeedMid, frame: FrameClear,
 		screenFactories: map[string]func() Screen{
-			"options": func() Screen { return &panelScreen{title: i18n.MenuStartOptions} },
+			"options": func() Screen { return newOptionsScreen() },
 		},
 		startProviders: []StartProvider{coreStartProvider},
 	}
@@ -88,6 +94,77 @@ func (m *Model) SetTextSpeed(speed TextSpeed) {
 }
 
 func (m *Model) TextSpeed() TextSpeed { return m.textSpeed }
+
+// SetFrame selects the border glyph set used by every interface panel.
+func (m *Model) SetFrame(frame Frame) {
+	if frame < FrameClear || frame > FrameRound {
+		frame = FrameClear
+	}
+	m.frame = frame
+}
+
+// Frame returns the active border glyph set.
+func (m *Model) Frame() Frame { return m.frame }
+
+// SetConfig installs the config file path and the last persisted settings.
+func (m *Model) SetConfig(path string, base config.Config) {
+	m.configPath = path
+	m.baseConfig = base
+}
+
+// SetConfigOverrides marks settings overridden for this session by CLI flags.
+// Overridden fields are not written back until changed in Options.
+func (m *Model) SetConfigOverrides(language, renderer bool) {
+	m.langOverride = language
+	m.rendererOverride = renderer
+}
+
+func (m *Model) persistConfig() error {
+	if m.configPath == "" {
+		return nil
+	}
+	cfg := m.baseConfig
+	cfg.Version = config.Version
+	cfg.TextSpeed = m.textSpeed.String()
+	cfg.Frame = int(m.frame)
+	if !m.langOverride {
+		cfg.Language = string(m.locale)
+	}
+	if !m.rendererOverride {
+		cfg.Renderer = m.rendererSetting()
+	}
+	if err := config.Save(m.configPath, cfg); err != nil {
+		return err
+	}
+	m.baseConfig = cfg
+	return nil
+}
+
+func (m *Model) chrome() Chrome {
+	return NewChrome(m.frame, m.terminal.Profile, m.terminal.AmbiguousWide)
+}
+
+func (m *Model) rendererWarning() string {
+	if m.mode != "kitty" {
+		return ""
+	}
+	_, label := m.renderer()
+	if label == m.locale.Text(i18n.Kitty) {
+		return ""
+	}
+	return label
+}
+
+func (m *Model) rendererSetting() string {
+	switch m.mode {
+	case "kitty":
+		return "kitty"
+	case "chars":
+		return "chars"
+	default:
+		return "half"
+	}
+}
 
 // OpenYesNo starts a modal Yes/No choice outside the game message stream.
 func (m *Model) OpenYesNo(title, prompt i18n.ID, intent ChoiceIntent, onChoice func(bool)) {

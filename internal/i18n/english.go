@@ -92,6 +92,15 @@ var english = [messageCount]string{
 	MenuOptionsMilliseconds: "%d ms",
 	MenuOptionsChangesApply: "Changes apply immediately",
 
+	MenuOptionsHintCompact:   "A/D Change  X Back",
+	MenuOptionsPreviewHint:   "L Lang · 1/2/3 View",
+	MenuOptionsRendererKitty: "Kitty",
+	MenuOptionsRendererHalf:  "Half-Block",
+	MenuOptionsRendererChars: "Chars",
+	MenuOptionsLangShort:     "Lang",
+	MenuOptionsSampleText:    "Hello!",
+	MenuOptionsFooterRight:   "Esc/X Back",
+
 	DialogueYes:                 "Yes",
 	DialogueNo:                  "No",
 	DialogueContinue:            "Continue",

@@ -41,7 +41,7 @@ func (m *Model) draw() tea.View {
 	layout := m.layout()
 	base := strings.Join(padLines(lines, m.width, layout), "\n")
 	if m.dialogue != nil {
-		chrome := NewChrome(FrameClear, m.terminal.Profile, m.terminal.AmbiguousWide)
+		chrome := m.chrome()
 		if m.dialogue.kind == dialogueSign {
 			boxWidth, _, _, _ := m.signMetrics()
 			signLines := m.renderSignBox(layout, chrome)

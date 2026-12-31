@@ -140,7 +140,7 @@ func (s *startMenu) Render(m *Model, base string) string {
 	}
 	l := m.layout()
 	locale := m.locale
-	chrome := NewChrome(FrameClear, m.terminal.Profile, m.terminal.AmbiguousWide)
+	chrome := m.chrome()
 	width := m.startColumnWidth()
 	top := startTop(m.height)
 	mapRows := m.height - hudRows
