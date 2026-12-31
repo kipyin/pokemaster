@@ -210,6 +210,41 @@ func TestOverlayPreservesColumnsAcrossWideGlyphs(t *testing.T) {
 	}
 }
 
+func TestOverlayWideAmbiguousAlignment(t *testing.T) {
+	c := NewChrome(FrameClear, colorprofile.ANSI256, true)
+	for _, plain := range []string{"界█好░A", "A█界░B", "░界█好", "界……好", "A你▼B界░"} {
+		w := c.Layout.StringWidth(plain)
+		base := c.Theme.Foreground(TokenText).Render(plain)
+		for start := 0; start <= w; start++ {
+			for end := start + 1; end <= w; end++ {
+				got := ansi.Strip(c.Overlay(base, w, strings.Repeat("-", end-start), start, 0))
+				labels := make([]string, w)
+				col := 0
+				for _, cluster := range clusters(plain) {
+					cw := c.Layout.StringWidth(cluster)
+					lo, hi := col, col+cw
+					col = hi
+					if hi <= start || lo >= end {
+						labels[lo] = cluster
+						continue
+					}
+					for i := lo; i < hi; i++ {
+						if i < start || i >= end {
+							labels[i] = " "
+						}
+					}
+				}
+				for i := start; i < end; i++ {
+					labels[i] = "-"
+				}
+				if want := strings.Join(labels, ""); got != want {
+					t.Fatalf("%q [%d,%d): got %q, want %q", plain, start, end, got, want)
+				}
+			}
+		}
+	}
+}
+
 func TestWindowTitleAndBorderHavePanelBackground(t *testing.T) {
 	c := NewChrome(FrameClear, colorprofile.ANSI256, false)
 	for _, tc := range []struct {

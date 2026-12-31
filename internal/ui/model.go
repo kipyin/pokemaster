@@ -80,8 +80,10 @@ func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
 		screenFactories: map[string]func() Screen{
 			"options": func() Screen { return newOptionsScreen() },
 		},
-		startProviders: []StartProvider{coreStartProvider},
+		startProviders: []StartProvider{screenStartProvider, coreStartProvider},
 	}
+	m.RegisterScreen("party", func() Screen { return &partyScreen{} })
+	m.RegisterScreen("bag", func() Screen { return &bagScreen{} })
 	return m
 }
 
@@ -145,11 +147,8 @@ func (m *Model) chrome() Chrome {
 }
 
 func (m *Model) rendererWarning() string {
-	if m.mode != "kitty" {
-		return ""
-	}
-	_, label := m.renderer()
-	if label == m.locale.Text(i18n.Kitty) {
+	_, label, warning := m.rendererState()
+	if !warning {
 		return ""
 	}
 	return label
@@ -212,6 +211,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		m.syncBattle()
 		cmd := m.syncDialogue()
 		m.draw()
 		return m, cmd
@@ -262,6 +262,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if !m.viewportReady() {
 			return m, nil
 		}
+		m.syncBattle()
 		if code == 'q' {
 			if !m.confirmOpen() {
 				m.pushExitConfirm()
@@ -273,9 +274,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			pop, cmd := m.topScreen().Key(m, code)
 			if pop {
 				m.popScreen()
-				if cmd == nil {
-					cmd = m.tickCmd()
-				}
+			}
+			m.syncBattle()
+			if cmd == nil {
+				cmd = m.syncDialogue()
 			}
 			m.draw()
 			return m, cmd
@@ -291,7 +293,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.pushScreen(newStartMenu())
 			}
 		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
-			m.game.Confirm()
+			m.confirm()
 		case 'w', tea.KeyUp:
 			m.move(game.Up)
 		case 's', tea.KeyDown:
@@ -301,6 +303,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case 'd', tea.KeyRight:
 			m.move(game.Right)
 		}
+		m.syncBattle()
 		cmd := m.syncDialogue()
 		m.draw()
 		return m, cmd
@@ -310,6 +313,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 }
 
 func (m *Model) syncDialogue() tea.Cmd {
+	if m.battleActive() {
+		if m.dialogue != nil && m.dialogue.fromGame {
+			m.dialogue = nil
+		}
+		return nil
+	}
 	msg := m.game.Snapshot.Message
 	if m.dialogue == nil || m.dialogue.fromGame {
 		if msg.ID == i18n.None {
@@ -342,8 +351,14 @@ func (m *Model) handleDialogueTick(msg *dialogueTickMsg) tea.Cmd {
 	return d.scheduleTick(m.textSpeed)
 }
 
-func (m *Model) closeGameDialogue() tea.Cmd {
+func (m *Model) confirm() {
 	m.game.Confirm()
+}
+
+func (m *Model) closeGameDialogue() tea.Cmd {
+	if m.dialogue.fromGame {
+		m.confirm()
+	}
 	m.dialogue = nil
 	return m.syncDialogue()
 }
@@ -370,7 +385,7 @@ func (m *Model) handleDialogueKey(code rune) tea.Cmd {
 				cb(false)
 			}
 		}
-		return nil
+		return m.syncDialogue()
 	case dialogueMulti:
 		switch code {
 		case 'w', tea.KeyUp:
@@ -396,24 +411,8 @@ func (m *Model) handleDialogueKey(code rune) tea.Cmd {
 		case 'x', tea.KeyEscape:
 			m.dialogue = nil
 		}
-		return nil
+		return m.syncDialogue()
 	default:
-		if d.fromGame && m.game.Fighting() {
-			switch code {
-			case 'w', tea.KeyUp:
-				m.move(game.Up)
-				return nil
-			case 's', tea.KeyDown:
-				m.move(game.Down)
-				return nil
-			case 'a', tea.KeyLeft:
-				m.move(game.Left)
-				return nil
-			case 'd', tea.KeyRight:
-				m.move(game.Right)
-				return nil
-			}
-		}
 		switch code {
 		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
 			pages := m.dialoguePages(d, m.layout())
@@ -436,25 +435,13 @@ func (m *Model) handleDialogueKey(code rune) tea.Cmd {
 			}
 			return m.closeGameDialogue()
 		case 'x', tea.KeyEscape:
-			if d.fromGame && m.game.Fighting() {
-				return nil
-			}
-			if d.fromGame {
-				m.game.Confirm()
-				return m.syncDialogue()
-			}
-			m.dialogue = nil
-			return nil
+			return m.closeGameDialogue()
 		}
 		return nil
 	}
 }
 
 func (m *Model) move(d game.Direction) {
-	if m.game.Fighting() {
-		m.game.Move(d)
-		return
-	}
 	now := m.now()
 	if now.Sub(m.lastMove) < 95*time.Millisecond {
 		return
@@ -466,21 +453,26 @@ func (m *Model) move(d game.Direction) {
 	}
 }
 
-func (m *Model) renderer() (render.Renderer, string) {
+func (m *Model) rendererState() (render.Renderer, string, bool) {
 	switch m.mode {
 	case "kitty":
 		if m.terminal.Kitty {
 			switch m.imageProtocol {
 			case tea.ImageProtocolAuto:
-				return render.HalfBlock, m.locale.Format(i18n.Probing, m.locale.Text(i18n.HalfBlock))
+				return render.HalfBlock, m.locale.Format(i18n.Probing, m.locale.Text(i18n.HalfBlock)), true
 			case tea.ImageProtocolKitty:
-				return render.Kitty, m.locale.Text(i18n.Kitty)
+				return render.Kitty, m.locale.Text(i18n.Kitty), false
 			}
 		}
-		return render.HalfBlock, m.locale.Format(i18n.Unsupported, m.locale.Text(i18n.HalfBlock))
+		return render.HalfBlock, m.locale.Format(i18n.Unsupported, m.locale.Text(i18n.HalfBlock)), true
 	case "chars":
-		return render.Chars, m.locale.Text(i18n.Chars)
+		return render.Chars, m.locale.Text(i18n.Chars), false
 	default:
-		return render.HalfBlock, m.locale.Text(i18n.HalfBlock)
+		return render.HalfBlock, m.locale.Text(i18n.HalfBlock), false
 	}
+}
+
+func (m *Model) renderer() (render.Renderer, string) {
+	draw, label, _ := m.rendererState()
+	return draw, label
 }

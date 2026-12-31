@@ -69,6 +69,14 @@ kbcCccacacccbk..
 ................`,
 }
 
+// Portrait draws the arena sprite in text cells, without a graphics protocol.
+func Portrait(species game.Species) Frame {
+	c := newCanvas(16, 16)
+	c.rect(0, 0, 16, 16, 'k')
+	c.stamp(0, 0, 1, portraits[species])
+	return c.text(true)
+}
+
 func arena(s game.Snapshot, cols, rows, density int) canvas {
 	w, h := min(cols, 120)*density, min(rows, 32)*2*density
 	c := newCanvas(w, h)
@@ -95,7 +103,7 @@ func arena(s game.Snapshot, cols, rows, density int) canvas {
 		c.rect(cx-5*scale, base-scale, 10*scale, scale, 'd')
 		c.stamp(cx-8*scale, base-16*scale, scale, portraits[who])
 	}
-	stand(w/4, h-2*scale, game.Star)
+	stand(w/4, h-2*scale, s.Party[0].Species)
 	stand(3*w/4, 16*scale+(h-18*scale)/3, s.Battle.Wild)
 	return c
 }

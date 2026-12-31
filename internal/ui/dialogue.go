@@ -17,12 +17,6 @@ const (
 	TextSpeedFast
 )
 
-const (
-	Slow = TextSpeedSlow
-	Mid  = TextSpeedMid
-	Fast = TextSpeedFast
-)
-
 func (s TextSpeed) Milliseconds() int {
 	switch s {
 	case TextSpeedSlow:
@@ -190,10 +184,6 @@ func newGameDialogue(msg game.Message) *Dialogue {
 	return d
 }
 
-func newMessageDialogue(speaker Speaker, title i18n.ID, body dialogueText) *Dialogue {
-	return &Dialogue{kind: dialogueMessage, phase: phaseTyping, speaker: speaker, title: title, body: body}
-}
-
 // NewYesNoDialogue builds a Yes/No choice with the scenario default selected.
 func NewYesNoDialogue(title, prompt i18n.ID, intent ChoiceIntent) *Dialogue {
 	return &Dialogue{
@@ -245,14 +235,18 @@ func gameMessageBody(l i18n.Locale, msg game.Message) string {
 		return l.Text(i18n.DialogueBodyBridgeKeeper)
 	case i18n.Sign:
 		return l.Text(i18n.DialogueBodySign)
-	case i18n.Encounter:
+	case i18n.BattleBlocked, i18n.BattleSwitch, i18n.BattleFainted:
+		return l.Format(msg.ID, speciesName(l, msg.Lead))
+	case i18n.BattleUsedItem:
+		return l.Format(msg.ID, l.Text(msg.Item.Info().Name), speciesName(l, msg.Target))
+	case i18n.BattlePoisonVictory, i18n.Encounter, i18n.BattleCaught, i18n.BattleBrokeFree:
 		return l.Format(msg.ID, speciesName(l, msg.Wild))
 	case i18n.Exchange:
-		return l.Format(msg.ID, l.Text(i18n.Star), msg.Hit, speciesName(l, msg.Wild), msg.Counter)
-	case i18n.Victory:
-		return l.Format(msg.ID, l.Text(i18n.Star), msg.Hit, speciesName(l, msg.Wild))
+		return l.Format(msg.ID, speciesName(l, msg.Lead), msg.Hit, speciesName(l, msg.Wild), msg.Counter)
+	case i18n.BattleWildBlocked, i18n.Victory:
+		return l.Format(msg.ID, speciesName(l, msg.Lead), msg.Hit, speciesName(l, msg.Wild))
 	case i18n.Defeat:
-		return l.Format(msg.ID, l.Text(i18n.Star))
+		return l.Format(msg.ID, speciesName(l, msg.Lead))
 	default:
 		return l.Text(msg.ID)
 	}

@@ -11,6 +11,10 @@ import (
 	"github.com/kipyin/pokemaster/internal/i18n"
 )
 
+func newMessageDialogue(speaker Speaker, title i18n.ID, body dialogueText) *Dialogue {
+	return &Dialogue{kind: dialogueMessage, phase: phaseTyping, speaker: speaker, title: title, body: body}
+}
+
 func newDialogueModel(t *testing.T, lang i18n.Locale, width, height int, mode string) *Model {
 	t.Helper()
 	m := New(3, mode, terminal(t, "Apple_Terminal"), lang)
@@ -42,7 +46,7 @@ func TestTextSpeedIntervals(t *testing.T) {
 	if m.TextSpeed() != TextSpeedMid {
 		t.Fatalf("default speed = %v, want Mid", m.TextSpeed())
 	}
-	m.SetTextSpeed(Slow)
+	m.SetTextSpeed(TextSpeedSlow)
 	if m.TextSpeed() != TextSpeedSlow {
 		t.Fatal("SetTextSpeed did not apply")
 	}
@@ -54,7 +58,7 @@ func TestTextSpeedIntervals(t *testing.T) {
 
 func TestDialogueTypewriterTickStops(t *testing.T) {
 	m := newDialogueModel(t, i18n.EN, 80, 24, "chars")
-	m.SetTextSpeed(Fast)
+	m.SetTextSpeed(TextSpeedFast)
 	m.game.Message = game.Message{ID: i18n.Villager}
 	_, cmd := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	if m.dialogue == nil || m.dialogue.phase != phaseTyping || cmd == nil {
@@ -542,7 +546,7 @@ func TestDialogueProgressSurvivesReflow(t *testing.T) {
 
 func TestDialogueLanguageRoundTripKeepsReveal(t *testing.T) {
 	m := newDialogueModel(t, i18n.EN, 40, 14, "chars")
-	m.SetTextSpeed(Fast)
+	m.SetTextSpeed(TextSpeedFast)
 	m.game.Message = game.Message{ID: i18n.Villager}
 	_, tick := m.Update(tea.WindowSizeMsg{Width: 40, Height: 14})
 	for range 18 {
@@ -620,6 +624,40 @@ func TestHiddenDialoguePausesAndResumesOnce(t *testing.T) {
 			}
 			if _, next := m.Update(resumed()); next == nil || m.dialogue.revealed != 1 {
 				t.Fatal("resumed typewriter did not advance")
+			}
+		})
+	}
+}
+
+func TestClosingModalResumesGameMessageWithoutAdvancing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  rune
+	}{
+		{"message", 'z'}, {"message", 'x'},
+		{"choice", 'z'}, {"choice", 'x'},
+		{"multi", tea.KeyEnter}, {"multi", tea.KeyEscape},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newDialogueModel(t, i18n.EN, 80, 24, "chars")
+			m.game.Message = game.Message{ID: i18n.Villager}
+			m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+			before := m.game.Snapshot
+			switch tc.name {
+			case "message":
+				m.dialogue = newMessageDialogue(SpeakerNarrator, i18n.None, dialogueText{id: i18n.DialogueChoose})
+				pressRune(m, 'z')
+			case "choice":
+				m.OpenYesNo(i18n.None, i18n.DialogueChoose, ChoiceHealing, nil)
+			case "multi":
+				m.OpenMultiSelect(i18n.None, i18n.DialogueChoose, []MultiItem{{Label: i18n.Star}}, nil)
+			}
+			cmd := pressRune(m, tc.key)
+			if m.game.Snapshot != before {
+				t.Fatal("closing a modal confirmed the underlying game message")
+			}
+			if cmd == nil || !strings.Contains(viewPlain(m), m.locale.Text(i18n.DialogueSpeakerVillager)) {
+				t.Fatal("game message did not resume typing")
 			}
 		})
 	}

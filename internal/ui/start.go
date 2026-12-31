@@ -1,7 +1,10 @@
 package ui
 
 import (
+	"strings"
+
 	tea "charm.land/bubbletea/v2"
+	"github.com/kipyin/pokemaster/internal/game"
 	"github.com/kipyin/pokemaster/internal/i18n"
 )
 
@@ -15,6 +18,19 @@ type StartEntry struct {
 
 // StartProvider contributes ordered entries to the Start pause menu.
 type StartProvider func(m *Model) []StartEntry
+
+func screenStartProvider(m *Model) []StartEntry {
+	open := func(id string) func(*Model) tea.Cmd {
+		return func(m *Model) tea.Cmd {
+			m.openScreen(id)
+			return nil
+		}
+	}
+	return []StartEntry{
+		{ID: "party", LabelKey: i18n.MenuStartParty, Visible: true, Action: open("party")},
+		{ID: "bag", LabelKey: i18n.MenuStartBag, Visible: true, Action: open("bag")},
+	}
+}
 
 func coreStartProvider(m *Model) []StartEntry {
 	return []StartEntry{
@@ -56,8 +72,7 @@ func (m *Model) startEntries() []StartEntry {
 	return entries
 }
 
-// RegisterScreen installs a factory for a named menu screen. The Start menu
-// opens the screen registered under "options".
+// RegisterScreen installs a factory for a named menu screen.
 func (m *Model) RegisterScreen(id string, factory func() Screen) {
 	if factory == nil {
 		delete(m.screenFactories, id)
@@ -97,12 +112,69 @@ func startRightMargin(width int) int {
 	return 1
 }
 
+type startCardSlot func(m *Model, chrome Chrome, l Layout) (block string, x, y, width, height int)
+
 type startMenu struct {
 	cursor int
 	offset int
+	card   startCardSlot
 }
 
-func newStartMenu() *startMenu { return &startMenu{} }
+func newStartMenu() *startMenu { return &startMenu{card: trainerCard} }
+
+func startLocationID(scene game.Scene) i18n.ID {
+	if scene == game.Lab {
+		return i18n.Lab
+	}
+	return i18n.Town
+}
+
+// fitLeading keeps the trailing value intact and trims only the leading text
+// when the row overflows the card's content columns.
+func fitLeading(l Layout, lead, tail string, width int) string {
+	if l.StringWidth(lead)+1+l.StringWidth(tail) > width {
+		lead = l.Truncate(lead, width-1-l.StringWidth(tail), l.Symbols.Ellipsis)
+	}
+	return lead + " " + tail
+}
+
+func trainerSummary(l Layout, loc i18n.Locale, name string, level, hp, maxHP, width int) string {
+	tail := loc.Format(i18n.MenuStartTrainerSummary, "", level, hp, maxHP)
+	return fitLeading(l, name, strings.TrimPrefix(tail, " "), width)
+}
+
+func trainerCard(m *Model, chrome Chrome, l Layout) (string, int, int, int, int) {
+	loc := m.locale
+	snap := m.game.Snapshot
+	lead := snap.Party[0]
+	title := loc.Text(i18n.MenuStartTrainer)
+	wide := m.width >= 80 && m.height >= 24
+	if wide {
+		const width, height = 28, 6
+		const contentWidth = width - 4
+		lines := make([]string, 4)
+		if lead.Occupied {
+			lines[0] = trainerSummary(l, loc, speciesName(loc, lead.Species), lead.Level, lead.HP, lead.MaxHP, contentWidth)
+		} else {
+			lines[0] = loc.Text(i18n.MenuPartyEmpty)
+		}
+		lines[1] = loc.Text(startLocationID(snap.Scene))
+		lines[2] = loc.Format(i18n.MenuStartPartyCount, snap.PartyCount(), 6) + " · " + loc.Format(i18n.MenuStartItemCount, snap.Bag.Total())
+		block := chrome.Window(Window{Title: title, Lines: lines, Width: width, Height: height, Padding: 1})
+		return block, 2, startTop(m.height), width, height
+	}
+	const width, height = 18, 4
+	const contentWidth = width - 4
+	lines := make([]string, 2)
+	if lead.Occupied {
+		lines[0] = fitLeading(l, speciesName(loc, lead.Species), loc.Format(i18n.MenuPartyLevel, lead.Level), contentWidth)
+		lines[1] = fitLeading(l, loc.Text(i18n.MenuPartyHP), loc.Format(i18n.MenuPartyHealth, lead.HP, lead.MaxHP), contentWidth)
+	} else {
+		lines[0] = loc.Text(i18n.MenuPartyEmpty)
+	}
+	block := chrome.Window(Window{Title: title, Lines: lines, Width: width, Height: height, Padding: 1})
+	return block, 1, startTop(m.height), width, height
+}
 
 func (s *startMenu) Key(m *Model, code rune) (bool, tea.Cmd) {
 	entries := m.startEntries()
@@ -157,6 +229,20 @@ func (s *startMenu) Render(m *Model, base string) string {
 	if s.cursor >= s.offset+visible {
 		s.offset = s.cursor - visible + 1
 	}
+	out := base
+	hint := locale.Text(i18n.MenuStartKeys)
+	if m.width < 80 {
+		hint = locale.Text(i18n.MenuStartTopShort)
+	}
+	bar := chrome.HintBar(locale.Text(i18n.MenuStartTitle), hint, m.width)
+	m.coverMap(0, 0, m.width, 1)
+	out = chrome.Overlay(out, m.width, bar, 0, 0)
+	if s.card != nil {
+		if block, x, y, cardWidth, cardHeight := s.card(m, chrome, l); block != "" {
+			m.coverMap(x, y, cardWidth, cardHeight)
+			out = chrome.Overlay(out, m.width, block, x, y)
+		}
+	}
 	lines := make([]string, visible)
 	fg := make([]Token, visible)
 	bg := make([]Token, visible)
@@ -181,5 +267,5 @@ func (s *startMenu) Render(m *Model, base string) string {
 		x = 0
 	}
 	m.coverMap(x, top, width, len(lines)+2)
-	return chrome.Overlay(base, m.width, panel, x, top)
+	return chrome.Overlay(out, m.width, panel, x, top)
 }

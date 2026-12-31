@@ -235,12 +235,13 @@ func (s *optionsScreen) optionsPanel(m *Model, l Layout, chrome Chrome, width, h
 	})
 }
 
-func previewHealth(l Layout, loc i18n.Locale, hp, total, width int) string {
-	if total <= 0 {
-		total = game.MaxHP
+func previewHealth(l Layout, loc i18n.Locale, lead game.PartySlot, width int) string {
+	if !lead.Occupied || lead.MaxHP <= 0 {
+		return ""
 	}
+	hp, total := lead.HP, lead.MaxHP
 	health := func(bar string) string {
-		return loc.Format(i18n.MenuOptionsPreviewHealth, loc.Text(i18n.Star), bar, hp, total)
+		return loc.Format(i18n.MenuOptionsPreviewHealth, speciesName(loc, lead.Species), bar, hp, total)
 	}
 	blockWidth := max(1, l.StringWidth("█"))
 	cells := (width - l.StringWidth(health(""))) / blockWidth
@@ -281,7 +282,7 @@ func (s *optionsScreen) previewPanel(m *Model, l Layout, chrome Chrome, width, h
 	wide := height >= 12
 	if wide {
 		if contentRows > 5 {
-			lines[5] = previewHealth(l, loc, m.game.Snapshot.HP, game.MaxHP, contentWidth)
+			lines[5] = previewHealth(l, loc, m.game.Party[0], contentWidth)
 		}
 		if contentRows > 6 {
 			lines[6] = l.Truncate(loc.Text(i18n.MenuOptionsTextSpeed)+"  "+loc.Format(i18n.MenuOptionsMilliseconds, m.textSpeed.Milliseconds()), contentWidth, l.Symbols.Ellipsis)
@@ -337,7 +338,7 @@ func (s *optionsScreen) samplesPanel(m *Model, l Layout, width int) string {
 		})
 		boxLines := strings.Split(box, "\n")
 		column := make([]string, 5)
-		column[0] = padTo(l, label, blockWidth)
+		column[0] = chrome.Theme.Background(TokenPanel).Render(padTo(l, label, blockWidth))
 		for j := 0; j < 4 && j < len(boxLines); j++ {
 			column[j+1] = padTo(l, "  "+boxLines[j], blockWidth)
 		}

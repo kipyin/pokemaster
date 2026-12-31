@@ -14,17 +14,18 @@ type Symbols struct {
 	More     string
 	Target   string
 	Ellipsis string
+	Ball     string
 }
 
 func SymbolsFor(ambiguousWide bool) Symbols {
 	if ambiguousWide {
-		return Symbols{Cursor: "*", More: "v", Target: "*", Ellipsis: "…"}
+		return Symbols{Cursor: "*", More: "v", Target: "*", Ellipsis: "…", Ball: "o"}
 	}
-	return Symbols{Cursor: "▸", More: "▼", Target: "*", Ellipsis: "…"}
+	return Symbols{Cursor: "▸", More: "▼", Target: "*", Ellipsis: "…", Ball: "●"}
 }
 
 var ambiguousSymbols = map[rune]bool{
-	'▼': true, '◆': true, '▸': true, '█': true, '░': true, '…': true, '⇄': true,
+	'▼': true, '◆': true, '▸': true, '█': true, '░': true, '…': true, '⇄': true, '●': true, '○': true,
 }
 
 var ansiAmbiguousWidth = ansi.StringWidth("▼")

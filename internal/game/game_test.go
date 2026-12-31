@@ -77,12 +77,25 @@ func TestCrossBothBanks(t *testing.T) {
 
 func TestLabHeals(t *testing.T) {
 	g := New(1)
-	g.HP = 2
+	g.Party[0].HP = 2
+	g.Party[0].Moves[0].PP = 0
+	g.Party[1].HP = 0
+	g.Party[1].Status, g.Party[1].StatusTurns = StatusSlp, 1
 	for range 6 {
 		g.Move(Up)
 	}
 	g.Confirm()
-	if g.Message.ID != i18n.Healed || g.HP != MaxHP || g.Pos != image.Pt(7, 6) {
+	for _, p := range g.Party {
+		if p.HP != p.MaxHP || p.Status != StatusNone || p.StatusTurns != 0 {
+			t.Fatal(p)
+		}
+		for _, move := range p.Moves {
+			if move.PP != move.MaxPP {
+				t.Fatal(move)
+			}
+		}
+	}
+	if g.Message.ID != i18n.Healed || g.Pos != image.Pt(7, 6) {
 		t.Fatal(g.Snapshot)
 	}
 }
@@ -131,29 +144,31 @@ func TestSeededEncounterAndReturn(t *testing.T) {
 			before := g.Snapshot
 			switch outcome {
 			case i18n.Escaped:
-				g.Move(Right)
-				g.Confirm()
-				if g.HP != before.HP {
+				g.Run()
+				if g.Party[0].HP != before.Party[0].HP {
 					t.Fatal("lost HP on escape")
 				}
 			case i18n.Victory:
 				g.Confirm()
-				if !g.Fighting() || g.HP >= before.HP || g.Battle.HP >= before.Battle.HP {
+				if !g.Fighting() || g.Party[0].HP >= before.Party[0].HP || g.Battle.HP >= before.Battle.HP {
 					t.Fatal(g.Snapshot)
 				}
-				want := Message{ID: i18n.Exchange, Wild: Ray, Hit: before.Battle.HP - g.Battle.HP, Counter: before.HP - g.HP}
+				want := Message{ID: i18n.Exchange, Lead: Star, Move: MoveBump, Wild: Ray, Hit: before.Battle.HP - g.Battle.HP, Counter: before.Party[0].HP - g.Party[0].HP}
 				if g.Message != want {
 					t.Fatalf("combat report = %+v, want %+v", g.Message, want)
 				}
 				g.Confirm()
-				if g.Message != (Message{ID: i18n.Victory, Wild: Ray, Hit: 9}) {
+				if g.Message != (Message{ID: i18n.Victory, Lead: Star, Move: MoveBump, Wild: Ray, Hit: 9}) {
 					t.Fatal(g.Message)
 				}
 			case i18n.Defeat:
-				g.HP = 1
+				for i := range g.Party {
+					g.Party[i].HP = 0
+				}
+				g.Party[0].HP = 1
 				g.Confirm()
 			}
-			if g.Fighting() || g.Message.ID != outcome || g.Pos != before.Pos || g.Scene != before.Scene || g.Facing != before.Facing || g.HP < 1 {
+			if g.Fighting() || g.Message.ID != outcome || g.Pos != before.Pos || g.Scene != before.Scene || g.Facing != before.Facing || g.Party[0].HP < 1 {
 				t.Fatal(g.Snapshot)
 			}
 			g.Confirm()
