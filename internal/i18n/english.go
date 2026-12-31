@@ -100,6 +100,8 @@ var english = [messageCount]string{
 	MenuOptionsLangShort:     "Lang",
 	MenuOptionsSampleText:    "Hello!",
 	MenuOptionsFooterRight:   "Esc/X Back",
+	MenuOptionsBackKeys:      "Esc/X",
+	MenuOptionsPreviewHealth: "%s  HP %s %d/%d",
 
 	DialogueYes:                 "Yes",
 	DialogueNo:                  "No",
@@ -113,6 +115,9 @@ var english = [messageCount]string{
 	DialogueSpeakerSign:         "Sign",
 	DialogueSpeakerNarrator:     "Narrator",
 	DialogueHint:                "W/S Pick  Z OK  X Cancel",
+	DialogueActionKey:           "Z %s",
+	DialogueChoiceKeys:          "Z %s  X %s",
+	DialogueMultiKeys:           "Z %s  Enter %s  X %s",
 	DialogueBodyHealed:          "Looking lively again! Back to full HP.",
 	DialogueBodyVillager:        "Hear that rustling in the grass down south?",
 	DialogueBodyBridgeKeeper:    "There's another bridge further south.",
@@ -125,5 +130,5 @@ var english = [messageCount]string{
 	ErrorConfigParse:   "Config file %s is not valid JSON: %v",
 	ErrorConfigField:   "Config file %s: invalid %s value %q",
 	ErrorConfigVersion: "Config file %s has unsupported version %d",
-	ErrorConfigWrite:   "Could not save settings: %v",
+	ErrorConfigWrite:   "Could not save settings",
 }

@@ -186,3 +186,44 @@ func TestDetectAmbiguousWide(t *testing.T) {
 		t.Fatal("ambiguous wide should follow RUNEWIDTH_EASTASIAN")
 	}
 }
+
+func TestOverlayPreservesColumnsAcrossWideGlyphs(t *testing.T) {
+	for _, tc := range []struct {
+		wide          bool
+		base, aligned string
+	}{
+		{false, "A界XY好B", "A界----B"}, {true, "A█XY░B", "A█----B"},
+	} {
+		c := NewChrome(FrameClear, colorprofile.ANSI256, tc.wide)
+		base := c.Theme.Foreground(TokenText).Render(tc.base)
+		for _, test := range []struct {
+			column int
+			want   string
+		}{
+			{2, "A ---- B"},
+			{3, tc.aligned},
+		} {
+			if got := ansi.Strip(c.Overlay(base, 8, "----", test.column, 0)); got != test.want {
+				t.Errorf("%s at %d: got %q, want %q", tc.base, test.column, got, test.want)
+			}
+		}
+	}
+}
+
+func TestWindowTitleAndBorderHavePanelBackground(t *testing.T) {
+	c := NewChrome(FrameClear, colorprofile.ANSI256, false)
+	for _, tc := range []struct {
+		alt bool
+		bg  Token
+	}{{false, TokenPanel}, {true, TokenPanelAlt}} {
+		window := c.Window(Window{Width: 20, Title: "Title", Alt: tc.alt})
+		for _, part := range []string{
+			c.Theme.Style(TokenAccentGold, tc.bg).Render("Title"),
+			c.Theme.Style(TokenBorder, tc.bg).Render("┌─ "),
+		} {
+			if !strings.Contains(window, part) {
+				t.Errorf("title or border depends on the terminal background: %q", window)
+			}
+		}
+	}
+}

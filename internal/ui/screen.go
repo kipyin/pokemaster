@@ -71,33 +71,6 @@ func (s *confirmScreen) Render(m *Model, base string) string {
 	block := m.renderYesNoBlock(s.dialogue, l, chrome)
 	lines := strings.Split(base, "\n")
 	top := max(0, len(lines)-len(block))
+	m.coverMap(0, top, m.width, len(block))
 	return chrome.Overlay(base, m.width, strings.Join(block, "\n"), 0, top)
-}
-
-// panelScreen is a minimal returnable screen shown until a named screen is registered.
-type panelScreen struct {
-	title i18n.ID
-}
-
-func (s *panelScreen) Key(m *Model, code rune) (bool, tea.Cmd) {
-	switch code {
-	case 'x', tea.KeyEscape:
-		return true, nil
-	}
-	return false, nil
-}
-
-func (s *panelScreen) Render(m *Model, base string) string {
-	chrome := m.chrome()
-	width := min(46, m.width-4)
-	if width < 12 {
-		width = max(10, m.width-2)
-	}
-	hint := "X/Esc " + m.locale.Text(i18n.UIBack)
-	panel := chrome.Window(Window{
-		Title: m.locale.Text(s.title), Lines: []string{"", hint},
-		Width: width, Height: 4, Padding: 1, Focus: true,
-	})
-	x := max(0, (m.width-width)/2)
-	return chrome.Overlay(base, m.width, panel, x, 2)
 }

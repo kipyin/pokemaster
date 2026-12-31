@@ -54,17 +54,19 @@ func TestTextSpeedIntervals(t *testing.T) {
 
 func TestDialogueTypewriterTickStops(t *testing.T) {
 	m := newDialogueModel(t, i18n.EN, 80, 24, "chars")
+	m.SetTextSpeed(Fast)
 	m.game.Message = game.Message{ID: i18n.Villager}
 	_, cmd := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	if m.dialogue == nil || m.dialogue.phase != phaseTyping || cmd == nil {
 		t.Fatal("opening a message should start the typewriter tick")
 	}
-	gen := m.dialogue.gen
+	var last tea.Msg
 	for steps := 0; m.dialogue != nil && m.dialogue.phase == phaseTyping; steps++ {
 		if steps > 500 {
 			t.Fatal("typewriter did not finish")
 		}
-		_, cmd = m.Update(dialogueTickMsg{gen: gen})
+		last = cmd()
+		_, cmd = m.Update(last)
 		if m.dialogue.phase == phaseTyping && cmd == nil {
 			t.Fatal("typewriter tick stopped before the page completed")
 		}
@@ -75,7 +77,7 @@ func TestDialogueTypewriterTickStops(t *testing.T) {
 	if cmd != nil {
 		t.Fatal("finished page returned a tick command")
 	}
-	if _, stale := m.Update(dialogueTickMsg{gen: gen}); stale != nil {
+	if _, stale := m.Update(last); stale != nil {
 		t.Fatal("stale tick should not schedule another tick")
 	}
 }
@@ -120,7 +122,6 @@ func TestDialoguePagingLimits(t *testing.T) {
 			t.Fatalf("%dx%d metrics = %d/%d, want %d/%d", tc.width, tc.height, contentWidth, maxLines, tc.content, tc.lines)
 		}
 		m.dialogue = newMessageDialogue(SpeakerNarrator, i18n.None, dialogueText{raw: long})
-		m.normalizeDialogue()
 		pages := m.dialoguePages(m.dialogue, m.layout())
 		if len(pages) < 2 {
 			t.Fatalf("%dx%d should paginate long text, got %d page(s)", tc.width, tc.height, len(pages))
@@ -144,13 +145,13 @@ func TestDialoguePagingLimits(t *testing.T) {
 			}
 		}
 		m.dialogue.phase = phaseWaiting
-		m.view = m.draw()
+		m.draw()
 		firstPage := viewPlain(m)
 		if !strings.Contains(firstPage, "▼") {
 			t.Fatalf("%dx%d first page missing continuation marker", tc.width, tc.height)
 		}
 		m.dialogue.page = len(pages) - 1
-		m.view = m.draw()
+		m.draw()
 		lastPage := viewPlain(m)
 		if strings.Contains(lastPage, "▼") {
 			t.Fatalf("%dx%d last page must not show continuation marker", tc.width, tc.height)
@@ -423,7 +424,6 @@ func TestSignBoardCenteredAndBounds(t *testing.T) {
 func TestLanguageSwitchPreservesDialogueProgress(t *testing.T) {
 	m := newDialogueModel(t, i18n.ZH, 80, 24, "chars")
 	m.dialogue = newMessageDialogue(SpeakerNarrator, i18n.None, dialogueText{raw: "第一行内容\n第二行内容\n第三行内容\n第四行内容"})
-	m.normalizeDialogue()
 	pressRune(m, 'z')
 	if m.dialogue.page != 0 || m.dialogue.phase != phaseWaiting {
 		t.Fatal("first page should be waiting")
@@ -461,7 +461,6 @@ func TestLanguageSwitchPreservesDialogueProgress(t *testing.T) {
 func TestResizePreservesDialogueProgress(t *testing.T) {
 	m := newDialogueModel(t, i18n.ZH, 80, 24, "chars")
 	m.dialogue = newMessageDialogue(SpeakerNarrator, i18n.None, dialogueText{raw: strings.Repeat("你好，世界。", 40)})
-	m.normalizeDialogue()
 	pressRune(m, 'z')
 	pressRune(m, 'z')
 	m.dialogue.revealed = 3
@@ -509,5 +508,119 @@ func TestKittyKeyStableAcrossDialogue(t *testing.T) {
 	pressRune(m, 'l')
 	if m.View().Images[0].Key != key {
 		t.Fatal("language switch during dialogue changed the Kitty image key")
+	}
+}
+
+func TestDialogueProgressSurvivesReflow(t *testing.T) {
+	m := newDialogueModel(t, i18n.EN, 80, 24, "chars")
+	m.dialogue = newMessageDialogue(SpeakerNarrator, i18n.None, dialogueText{raw: "First\nSecond\nThird\nFourth"})
+	pressRune(m, 'z')
+	tick := pressRune(m, 'z')
+	if tick == nil {
+		t.Fatal("second page did not start typing")
+	}
+	_, tick = m.Update(tick())
+	for _, size := range []tea.WindowSizeMsg{{Width: 40, Height: 14}, {Width: 1, Height: 1}, {Width: 80, Height: 24}} {
+		_, resumed := m.Update(size)
+		if size.Width == 40 {
+			if _, next := m.Update(tick()); next != nil || strings.Contains(viewPlain(m), "▌") {
+				t.Fatal("reflow restarted typing on an earlier page")
+			}
+		}
+		if size.Width == 80 && resumed == nil {
+			t.Fatal("returning to the second page did not resume typing")
+		}
+		d := m.dialogue
+		if d == nil || d.page != 1 || d.revealed != 1 || d.phase != phaseTyping {
+			t.Fatalf("%dx%d lost second page progress: %+v", size.Width, size.Height, d)
+		}
+	}
+	if !strings.Contains(viewPlain(m), "T▌") {
+		t.Fatal("second page did not restore the partially revealed line")
+	}
+}
+
+func TestDialogueLanguageRoundTripKeepsReveal(t *testing.T) {
+	m := newDialogueModel(t, i18n.EN, 40, 14, "chars")
+	m.SetTextSpeed(Fast)
+	m.game.Message = game.Message{ID: i18n.Villager}
+	_, tick := m.Update(tea.WindowSizeMsg{Width: 40, Height: 14})
+	for range 18 {
+		_, tick = m.Update(tick())
+	}
+	if tick == nil || m.dialogue.revealed != 18 {
+		t.Fatal("expected partial English message")
+	}
+	pressRune(m, 'l')
+	if !strings.Contains(viewPlain(m), i18n.ZH.Text(i18n.DialogueContinue)) {
+		t.Fatal("shorter translation should already be complete")
+	}
+	if _, next := m.Update(tick()); next != nil {
+		t.Fatal("completed translation kept ticking")
+	}
+	if pressRune(m, 'l') == nil || m.dialogue.revealed != 18 || m.dialogue.phase != phaseTyping {
+		t.Fatalf("English progress lost: %+v", m.dialogue)
+	}
+}
+
+func TestMultiSelectRestoresScrollAfterResize(t *testing.T) {
+	m := newDialogueModel(t, i18n.EN, 40, 14, "chars")
+	m.OpenMultiSelect(i18n.DialogueChoose, i18n.DialogueChoose, []MultiItem{
+		{Label: i18n.Star}, {Label: i18n.Bud}, {Label: i18n.Moth}, {Label: i18n.Ray},
+	}, nil)
+	for _, key := range "ssswz" {
+		pressRune(m, key)
+	}
+	for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 39, Height: 14}, {Width: 40, Height: 14}} {
+		m.Update(size)
+	}
+	d := m.dialogue
+	if d == nil || d.cursor != 2 || d.offset != 2 || !d.selected[2] || !strings.Contains(viewPlain(m), i18n.EN.Text(i18n.Ray)) {
+		t.Fatalf("lost scrolled selection: %+v", d)
+	}
+}
+
+func TestStaleTickCannotAdvanceReopenedDialogue(t *testing.T) {
+	m := newDialogueModel(t, i18n.EN, 80, 24, "chars")
+	open := func() tea.Cmd {
+		m.game.Message = game.Message{ID: i18n.Villager}
+		_, tick := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+		return tick
+	}
+	old := open()
+	pressRune(m, 'x')
+	current := open()
+	if _, next := m.Update(old()); next != nil || m.dialogue.revealed != 0 {
+		t.Fatal("closed dialogue's tick started a second typewriter")
+	}
+	if _, next := m.Update(current()); next == nil || m.dialogue.revealed != 1 {
+		t.Fatal("current dialogue did not advance exactly once")
+	}
+}
+
+func TestHiddenDialoguePausesAndResumesOnce(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		hide, show tea.Msg
+	}{
+		{"guard", tea.WindowSizeMsg{Width: 39, Height: 14}, tea.WindowSizeMsg{Width: 40, Height: 14}},
+		{"exit", tea.KeyPressMsg{Code: 'q'}, tea.KeyPressMsg{Code: 'x'}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newDialogueModel(t, i18n.EN, 80, 24, "chars")
+			m.game.Message = game.Message{ID: i18n.Villager}
+			_, tick := m.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
+			m.Update(tc.hide)
+			if _, next := m.Update(tick()); next != nil || m.dialogue.revealed != 0 {
+				t.Fatal("hidden text advanced or kept ticking")
+			}
+			_, resumed := m.Update(tc.show)
+			if resumed == nil || pressRune(m, '2') != nil {
+				t.Fatal("expected exactly one tick on return")
+			}
+			if _, next := m.Update(resumed()); next == nil || m.dialogue.revealed != 1 {
+				t.Fatal("resumed typewriter did not advance")
+			}
+		})
 	}
 }

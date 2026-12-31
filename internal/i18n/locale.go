@@ -148,6 +148,8 @@ const (
 	MenuOptionsLangShort
 	MenuOptionsSampleText
 	MenuOptionsFooterRight
+	MenuOptionsBackKeys
+	MenuOptionsPreviewHealth
 
 	DialogueYes
 	DialogueNo
@@ -161,6 +163,9 @@ const (
 	DialogueSpeakerSign
 	DialogueSpeakerNarrator
 	DialogueHint
+	DialogueActionKey
+	DialogueChoiceKeys
+	DialogueMultiKeys
 	DialogueBodyHealed
 	DialogueBodyVillager
 	DialogueBodyBridgeKeeper

@@ -1,7 +1,6 @@
 package ui
 
 import (
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -81,7 +80,6 @@ func (s *optionsScreen) change(m *Model, delta int) {
 		}
 		m.locale = values[cycleIndex(current, delta, len(values))]
 		m.langOverride = false
-		m.normalizeDialogue()
 	case 3:
 		values := [...]string{"kitty", "half", "chars"}
 		current := 0
@@ -221,7 +219,7 @@ func (s *optionsScreen) optionsPanel(m *Model, l Layout, chrome Chrome, width, h
 	statusRow := cancelRow + 1
 	if statusRow < contentRows {
 		if s.writeErr != nil {
-			lines[statusRow] = loc.Format(i18n.ErrorConfigWrite, s.writeErr)
+			lines[statusRow] = loc.Text(i18n.ErrorConfigWrite)
 			fg[statusRow] = TokenDanger
 		} else if warning := m.rendererWarning(); warning != "" {
 			lines[statusRow] = warning
@@ -237,14 +235,15 @@ func (s *optionsScreen) optionsPanel(m *Model, l Layout, chrome Chrome, width, h
 	})
 }
 
-func previewHealth(l Layout, name string, hp, total, width int) string {
+func previewHealth(l Layout, loc i18n.Locale, hp, total, width int) string {
 	if total <= 0 {
 		total = game.MaxHP
 	}
-	suffix := fmt.Sprintf(" %d/%d", hp, total)
-	prefix := name + "  HP "
+	health := func(bar string) string {
+		return loc.Format(i18n.MenuOptionsPreviewHealth, loc.Text(i18n.Star), bar, hp, total)
+	}
 	blockWidth := max(1, l.StringWidth("█"))
-	cells := (width - l.StringWidth(prefix) - l.StringWidth(suffix)) / blockWidth
+	cells := (width - l.StringWidth(health(""))) / blockWidth
 	cells = min(max(cells, 0), 8)
 	filled := 0
 	if cells > 0 && hp > 0 {
@@ -252,7 +251,7 @@ func previewHealth(l Layout, name string, hp, total, width int) string {
 		filled = min(max(filled, 1), cells)
 	}
 	bar := strings.Repeat("█", filled) + strings.Repeat("░", cells-filled)
-	return l.Truncate(prefix+bar+suffix, width, l.Symbols.Ellipsis)
+	return l.Truncate(health(bar), width, l.Symbols.Ellipsis)
 }
 
 func (s *optionsScreen) previewBox(m *Model, chrome Chrome, width int) string {
@@ -282,7 +281,7 @@ func (s *optionsScreen) previewPanel(m *Model, l Layout, chrome Chrome, width, h
 	wide := height >= 12
 	if wide {
 		if contentRows > 5 {
-			lines[5] = previewHealth(l, loc.Text(i18n.Star), m.game.Snapshot.HP, game.MaxHP, contentWidth)
+			lines[5] = previewHealth(l, loc, m.game.Snapshot.HP, game.MaxHP, contentWidth)
 		}
 		if contentRows > 6 {
 			lines[6] = l.Truncate(loc.Text(i18n.MenuOptionsTextSpeed)+"  "+loc.Format(i18n.MenuOptionsMilliseconds, m.textSpeed.Milliseconds()), contentWidth, l.Symbols.Ellipsis)
@@ -352,13 +351,14 @@ func (s *optionsScreen) samplesPanel(m *Model, l Layout, width int) string {
 }
 
 func (s *optionsScreen) Render(m *Model, base string) string {
-	if m.width < 40 || m.height < 14 {
+	if !m.viewportReady() {
 		return base
 	}
 	l := m.layout()
 	chrome := m.chrome()
 	loc := m.locale
 	wide := m.width >= 80 && m.height >= 24
+	m.coverMap(0, 0, m.width, m.height)
 	blank := strings.TrimSuffix(strings.Repeat(chrome.Theme.Background(TokenBgBase).Render(strings.Repeat(" ", m.width))+"\n", m.height), "\n")
 	out := chrome.Overlay(base, m.width, blank, 0, 0)
 	hintRight := loc.Text(i18n.MenuOptionsHint)
@@ -411,6 +411,6 @@ func (s *optionsScreen) renderCompact(m *Model, out string, chrome Chrome, l Lay
 		out = chrome.Overlay(out, m.width, s.previewPanel(m, l, chrome, width, prevHeight), x, prevY)
 	}
 	footerLeft := m.locale.Text(i18n.MenuOptionsCancel) + " " + m.locale.Text(i18n.UIBack)
-	out = chrome.Overlay(out, m.width, chrome.Footer(footerLeft, "Esc/X", m.width), 0, footerY)
+	out = chrome.Overlay(out, m.width, chrome.Footer(footerLeft, m.locale.Text(i18n.MenuOptionsBackKeys), m.width), 0, footerY)
 	return out
 }

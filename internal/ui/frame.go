@@ -102,12 +102,12 @@ func (c Chrome) Window(w Window) string {
 	if w.Alt {
 		surfaceToken = TokenPanelAlt
 	}
-	borderStyle := c.Theme.Foreground(borderToken)
+	borderStyle := c.Theme.Style(borderToken, surfaceToken)
 	titleToken := w.TitleToken
 	if titleToken == "" {
 		titleToken = TokenAccentGold
 	}
-	titleStyle := c.Theme.Foreground(titleToken)
+	titleStyle := c.Theme.Style(titleToken, surfaceToken)
 
 	var b strings.Builder
 	b.WriteString(c.topBorder(g, w.Title, inner, borderStyle, titleStyle))
@@ -212,10 +212,31 @@ func (c Chrome) Overlay(base string, baseWidth int, block string, x, y int) stri
 		if row < 0 {
 			continue
 		}
-		baseLine := baseLines[row]
-		left := ansi.Cut(baseLine, 0, x)
-		right := ansi.Cut(baseLine, x+blockWidth, baseWidth)
+		if x == 0 && blockWidth >= baseWidth {
+			baseLines[row] = overlay
+			continue
+		}
+		left, right := c.overlayEdges(baseLines[row], x, x+blockWidth, baseWidth)
 		baseLines[row] = left + overlay + right
 	}
 	return strings.Join(baseLines, "\n")
+}
+
+// Translate terminal columns to ANSI cut positions. A glyph straddling either
+// edge is covered in full, with a space in its remaining cell.
+func (c Chrome) overlayEdges(line string, start, end, width int) (string, string) {
+	plain := ansi.Strip(line)
+	left, right, leftCols, cols := 0, 0, 0, 0
+	for plain != "" && cols < end {
+		cluster, n := ansi.FirstGraphemeCluster(plain, ansi.GraphemeWidth)
+		plain = plain[len(cluster):]
+		right += n
+		cols += c.Layout.StringWidth(cluster)
+		if cols <= start {
+			left, leftCols = right, cols
+		}
+	}
+	prefix := ansi.Cut(line, 0, left) + strings.Repeat(" ", max(0, start-leftCols))
+	suffix := strings.Repeat(" ", max(0, cols-end)) + ansi.Cut(line, right, width)
+	return prefix, suffix
 }

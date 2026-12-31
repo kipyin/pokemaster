@@ -171,7 +171,7 @@ func (m *Model) OpenYesNo(title, prompt i18n.ID, intent ChoiceIntent, onChoice f
 	d := NewYesNoDialogue(title, prompt, intent)
 	d.onChoice = onChoice
 	m.dialogue = d
-	m.view = m.draw()
+	m.draw()
 }
 
 // OpenMultiSelect starts a modal multi-select list outside the game message stream.
@@ -179,8 +179,7 @@ func (m *Model) OpenMultiSelect(title, prompt i18n.ID, items []MultiItem, onConf
 	d := NewMultiDialogue(title, prompt, items)
 	d.onMulti = onConfirm
 	m.dialogue = d
-	m.normalizeDialogue()
-	m.view = m.draw()
+	m.draw()
 }
 
 // Protocol lets Bubble Tea verify direct Kitty and Ghostty connections.
@@ -205,28 +204,31 @@ func (m *Model) layout() Layout {
 	return NewLayout(m.terminal.AmbiguousWide)
 }
 
+func (m *Model) viewportReady() bool {
+	return m.width >= 40 && m.height >= 14
+}
+
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
-		m.normalizeDialogue()
 		cmd := m.syncDialogue()
-		m.view = m.draw()
+		m.draw()
 		return m, cmd
 	case tea.ImageSupportMsg:
 		m.imageProtocol = msg.Protocol
-		m.view = m.draw()
+		m.draw()
 		return m, nil
 	case tea.ColorProfileMsg:
 		if msg.Profile == m.terminal.Profile {
 			return m, nil
 		}
 		m.terminal.Profile = msg.Profile
-		m.view = m.draw()
+		m.draw()
 		return m, nil
-	case dialogueTickMsg:
+	case *dialogueTickMsg:
 		cmd := m.handleDialogueTick(msg)
-		m.view = m.draw()
+		m.draw()
 		return m, cmd
 	case tea.KeyPressMsg:
 		code := unicode.ToLower(msg.Code)
@@ -239,49 +241,53 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		switch code {
 		case 'l':
 			m.locale = m.locale.Toggle()
-			m.normalizeDialogue()
-			m.view = m.draw()
-			return m, nil
+			m.draw()
+			return m, m.tickCmd()
 		case '1':
 			m.mode = "kitty"
-			m.view = m.draw()
+			m.draw()
 			return m, nil
 		case '2':
 			m.mode = "halfblock"
-			m.view = m.draw()
+			m.draw()
 			return m, nil
 		case '3':
 			m.mode = "chars"
-			m.view = m.draw()
+			m.draw()
+			return m, nil
+		}
+		if code == 'q' && len(m.screens) == 0 && m.dialogue == nil {
+			return m, tea.Quit
+		}
+		if !m.viewportReady() {
 			return m, nil
 		}
 		if code == 'q' {
-			if len(m.screens) == 0 && m.dialogue == nil {
-				return m, tea.Quit
-			}
 			if !m.confirmOpen() {
 				m.pushExitConfirm()
 			}
-			m.view = m.draw()
+			m.draw()
 			return m, nil
 		}
 		if len(m.screens) > 0 {
 			pop, cmd := m.topScreen().Key(m, code)
 			if pop {
 				m.popScreen()
+				if cmd == nil {
+					cmd = m.tickCmd()
+				}
 			}
-			m.view = m.draw()
+			m.draw()
 			return m, cmd
 		}
 		if m.dialogue != nil {
 			cmd := m.handleDialogueKey(code)
-			m.normalizeDialogue()
-			m.view = m.draw()
+			m.draw()
 			return m, cmd
 		}
 		switch code {
 		case tea.KeyEscape, 'm':
-			if !m.game.Fighting() && m.width >= 40 && m.height >= 14 {
+			if !m.game.Fighting() {
 				m.pushScreen(newStartMenu())
 			}
 		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
@@ -296,7 +302,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.move(game.Right)
 		}
 		cmd := m.syncDialogue()
-		m.view = m.draw()
+		m.draw()
 		return m, cmd
 	default:
 		return m, nil
@@ -305,58 +311,35 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m *Model) syncDialogue() tea.Cmd {
 	msg := m.game.Snapshot.Message
-	if msg.ID == i18n.None {
-		if m.dialogue != nil && m.dialogue.fromGame {
+	if m.dialogue == nil || m.dialogue.fromGame {
+		if msg.ID == i18n.None {
 			m.dialogue = nil
+		} else if m.dialogue == nil || m.dialogue.message != msg {
+			m.dialogue = newGameDialogue(msg)
 		}
-		return nil
-	}
-	if m.dialogue != nil && m.dialogue.fromGame && m.dialogue.message == msg {
-		return nil
-	}
-	if m.dialogue != nil && !m.dialogue.fromGame {
-		return nil
-	}
-	d := newGameDialogue(msg)
-	m.dialogue = d
-	m.normalizeDialogue()
-	if m.dialogue == d && d.phase == phaseTyping {
-		return m.tickCmd()
-	}
-	return nil
-}
-
-func (m *Model) handleDialogueTick(msg dialogueTickMsg) tea.Cmd {
-	d := m.dialogue
-	if d == nil || d.gen != msg.gen || d.phase != phaseTyping {
-		return nil
-	}
-	pages := m.dialoguePages(d, m.layout())
-	idx := min(d.page, len(pages)-1)
-	total := 0
-	if idx >= 0 {
-		total = pages[idx].clusters
-	}
-	if d.revealed < total {
-		d.revealed++
-	}
-	if d.revealed >= total {
-		d.phase = phaseWaiting
-		d.gen++
-		return nil
 	}
 	return m.tickCmd()
 }
 
-func (m *Model) effectivePhase(d *Dialogue) dialoguePhase {
-	if d.phase == phaseTyping {
-		pages := m.dialoguePages(d, m.layout())
-		idx := min(d.page, len(pages)-1)
-		if idx >= 0 && d.revealed >= pages[idx].clusters {
-			return phaseWaiting
-		}
+func (m *Model) handleDialogueTick(msg *dialogueTickMsg) tea.Cmd {
+	d := m.dialogue
+	if d == nil || d.pending != msg {
+		return nil
 	}
-	return d.phase
+	d.pending = nil
+	if !m.viewportReady() || len(m.screens) > 0 {
+		return nil
+	}
+	pages := m.dialoguePages(d, m.layout())
+	if !d.typing(pages) {
+		return nil
+	}
+	d.revealed = msg.revealed
+	if !d.typing(pages) {
+		d.phase = phaseWaiting
+		return nil
+	}
+	return d.scheduleTick(m.textSpeed)
 }
 
 func (m *Model) closeGameDialogue() tea.Cmd {
@@ -394,12 +377,12 @@ func (m *Model) handleDialogueKey(code rune) tea.Cmd {
 			if d.cursor > 0 {
 				d.cursor--
 			}
-			m.normalizeDialogue()
+			d.offset = d.multiOffset(m.multiVisible(len(d.items)))
 		case 's', tea.KeyDown:
 			if d.cursor < len(d.items)-1 {
 				d.cursor++
 			}
-			m.normalizeDialogue()
+			d.offset = d.multiOffset(m.multiVisible(len(d.items)))
 		case 'z', tea.KeySpace:
 			if d.cursor >= 0 && d.cursor < len(d.selected) {
 				d.selected[d.cursor] = !d.selected[d.cursor]
@@ -431,25 +414,19 @@ func (m *Model) handleDialogueKey(code rune) tea.Cmd {
 				return nil
 			}
 		}
-		phase := m.effectivePhase(d)
 		switch code {
 		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
-			if phase == phaseTyping {
-				pages := m.dialoguePages(d, m.layout())
-				idx := min(d.page, len(pages)-1)
-				if idx >= 0 {
-					d.revealed = pages[idx].clusters
-				}
+			pages := m.dialoguePages(d, m.layout())
+			if d.typing(pages) {
+				d.revealed = pages[d.page].clusters
 				d.phase = phaseWaiting
-				d.gen++
+				d.pending = nil
 				return nil
 			}
-			pages := m.dialoguePages(d, m.layout())
-			idx := min(d.page, len(pages)-1)
-			if idx < len(pages)-1 {
-				d.page = idx + 1
+			if d.page < len(pages)-1 {
+				d.page++
 				d.revealed = 0
-				d.gen++
+				d.pending = nil
 				if d.kind == dialogueSign {
 					d.phase = phaseWaiting
 					return nil

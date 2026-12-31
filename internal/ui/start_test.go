@@ -38,8 +38,8 @@ func checkViewBounds(t *testing.T, m *Model, width, height int) string {
 		t.Fatalf("%dx%d rows = %d", width, height, len(lines))
 	}
 	for _, line := range lines {
-		if ansi.StringWidth(line) > width {
-			t.Fatalf("%dx%d row exceeds width %d: %q", width, height, ansi.StringWidth(line), line)
+		if m.layout().StringWidth(line) != width {
+			t.Fatalf("%dx%d row width %d: %q", width, height, m.layout().StringWidth(line), line)
 		}
 	}
 	return plain
@@ -155,7 +155,7 @@ func TestStartEntriesAndOptionsSeam(t *testing.T) {
 		t.Fatalf("screens after Options = %d, want 2", len(m.screens))
 	}
 	if plain := viewPlain(m); !strings.Contains(plain, "Options") || !strings.Contains(plain, "Back") {
-		t.Fatalf("placeholder Options screen missing: %q", plain)
+		t.Fatalf("Options screen missing: %q", plain)
 	}
 	pressKey(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	if len(m.screens) != 1 || m.topScreen() != start {
@@ -166,7 +166,7 @@ func TestStartEntriesAndOptionsSeam(t *testing.T) {
 	}
 
 	// A registered screen replaces the factory without touching the Start renderer.
-	custom := &panelScreen{title: i18n.MenuOptionsTitle}
+	custom := newStartMenu()
 	m.RegisterScreen("options", func() Screen { return custom })
 	pressKey(m, tea.KeyPressMsg{Code: 'z'})
 	if m.topScreen() != custom {
@@ -514,13 +514,9 @@ func TestStartKittyCacheAndNoGraphics(t *testing.T) {
 	pressKey(m, tea.KeyPressMsg{Code: 'm'})
 	pressKey(m, tea.KeyPressMsg{Code: 's'})
 	pressKey(m, tea.KeyPressMsg{Code: 'l'})
-	if len(m.View().Images) != 1 || m.View().Images[0].Key != key {
-		t.Fatal("menu state changed the Kitty image key")
-	}
+	checkMapKey(t, m.View(), key)
 	pressKey(m, tea.KeyPressMsg{Code: 'z'})
-	if len(m.View().Images) != 1 || m.View().Images[0].Key != key {
-		t.Fatal("exit confirmation changed the Kitty image key")
-	}
+	checkMapKey(t, m.View(), key)
 
 	for _, lang := range []i18n.Locale{i18n.EN, i18n.ZH} {
 		for _, size := range [][2]int{{80, 24}, {40, 14}} {
@@ -535,5 +531,26 @@ func TestStartKittyCacheAndNoGraphics(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestResizeGuardBlocksHiddenActions(t *testing.T) {
+	for _, path := range []string{"", "m", "mzs", "mzqw"} {
+		t.Run("keys_"+path, func(t *testing.T) {
+			m := newMenuModel(t, i18n.EN, 40, 14, "chars")
+			for _, key := range path {
+				pressRune(m, key)
+			}
+			before, depth := m.game.Snapshot, len(m.screens)
+			m.Update(tea.WindowSizeMsg{Width: 40, Height: 13})
+			for _, key := range "zdsmx" {
+				if pressRune(m, key) != nil || len(m.screens) != depth || m.game.Snapshot != before || m.Frame() != FrameClear {
+					t.Fatalf("guard let %q act on hidden content", key)
+				}
+			}
+			if !isQuit(pressKey(m, tea.KeyPressMsg{Code: 'c', Mod: tea.ModCtrl})) {
+				t.Fatal("guard blocked the emergency exit")
+			}
+		})
 	}
 }

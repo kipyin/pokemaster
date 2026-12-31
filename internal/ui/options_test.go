@@ -473,7 +473,7 @@ func TestOptionsWriteFailureIsNonFatal(t *testing.T) {
 		t.Fatalf("locale = %q after write failure", m.locale)
 	}
 	plain = checkViewBounds(t, m, 80, 24)
-	if !strings.Contains(plain, "无法保存设置") {
+	if !strings.Contains(plain, "无法保存设置") || strings.Contains(plain, "cannot write") {
 		t.Fatalf("write error not localized: %q", plain)
 	}
 }

@@ -100,6 +100,8 @@ var chinese = [messageCount]string{
 	MenuOptionsLangShort:     "语言",
 	MenuOptionsSampleText:    "你好！",
 	MenuOptionsFooterRight:   "Esc/X 返回",
+	MenuOptionsBackKeys:      "Esc/X",
+	MenuOptionsPreviewHealth: "%s  HP %s %d/%d",
 
 	DialogueYes:                 "是",
 	DialogueNo:                  "否",
@@ -113,6 +115,9 @@ var chinese = [messageCount]string{
 	DialogueSpeakerSign:         "告示牌",
 	DialogueSpeakerNarrator:     "旁白",
 	DialogueHint:                "W/S 选择  Z 确认  X 取消",
+	DialogueActionKey:           "Z %s",
+	DialogueChoiceKeys:          "Z %s  X %s",
+	DialogueMultiKeys:           "Z %s  Enter %s  X %s",
 	DialogueBodyHealed:          "好啦，小家伙又精神了！HP 已回满。",
 	DialogueBodyVillager:        "听，南边的高草里有东西在动。",
 	DialogueBodyBridgeKeeper:    "沿溪往南走，还有一座木桥。",
@@ -125,5 +130,5 @@ var chinese = [messageCount]string{
 	ErrorConfigParse:   "配置文件 %s 不是有效的 JSON：%v",
 	ErrorConfigField:   "配置文件 %s：%s 值无效 %q",
 	ErrorConfigVersion: "配置文件 %s 的版本 %d 不受支持",
-	ErrorConfigWrite:   "无法保存设置：%v",
+	ErrorConfigWrite:   "无法保存设置",
 }

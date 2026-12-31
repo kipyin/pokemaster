@@ -59,7 +59,7 @@ func TestAppleTerminalNoKittyBytes(t *testing.T) {
 				}
 				var output bytes.Buffer
 				p := tea.NewProgram(m, m.Protocol(), tea.WithColorProfile(caps.Profile),
-					tea.WithWindowSize(60, 20), tea.WithInput(strings.NewReader("3l1Lq")),
+					tea.WithWindowSize(60, 20), tea.WithInput(strings.NewReader("mzsdl13qzxx3l1Lq")),
 					tea.WithOutput(&output), tea.WithoutSignalHandler())
 				if _, err := p.Run(); err != nil {
 					t.Fatal(err)
@@ -208,7 +208,7 @@ func TestModifiedKeysDoNotAct(t *testing.T) {
 }
 
 func TestBlockedInputDoesNotThrottle(t *testing.T) {
-	m := New(3, "chars", terminal(t, "Apple_Terminal"), i18n.EN)
+	m := newMenuModel(t, i18n.EN, 40, 14, "chars")
 	now := time.Unix(10, 0)
 	m.now = func() time.Time { return now }
 	press := func(key rune) { m.Update(tea.KeyPressMsg{Code: key}) }

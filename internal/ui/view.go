@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"image"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -14,14 +15,14 @@ import (
 
 const hudRows = 4
 
-func (m *Model) draw() tea.View {
-	v := tea.View{AltScreen: true}
-	if m.width < 40 || m.height < 14 {
+func (m *Model) draw() {
+	m.view = tea.View{AltScreen: true}
+	if !m.viewportReady() {
 		if m.width > 0 && m.height > 0 {
 			layout := m.layout()
-			v.Content = layout.Truncate(m.locale.Text(i18n.Resize), m.width, layout.Symbols.Ellipsis)
+			m.view.Content = layout.Truncate(m.locale.Text(i18n.Resize), m.width, layout.Symbols.Ellipsis)
 		}
-		return v
+		return
 	}
 	draw, label := m.renderer()
 	h := m.height - hudRows
@@ -32,7 +33,7 @@ func (m *Model) draw() tea.View {
 		// The HUD and dialogue can change without replacing the map image.
 		s := m.game.Snapshot
 		key := fmt.Sprintf("%d/%v/%d/%t/%d/%dx%d", s.Scene, s.Pos, s.Facing, s.Fighting(), s.Battle.Wild, frame.Cols, frame.Rows)
-		v.Images = []tea.Image{{
+		m.view.Images = []tea.Image{{
 			Image: frame.Image, Key: key, X: x, Y: y,
 			Width: frame.Cols, Height: frame.Rows, Fit: tea.FitStretch,
 		}}
@@ -49,18 +50,57 @@ func (m *Model) draw() tea.View {
 			topArea := max(4, m.height-dialogueBox)
 			sx := max(0, (m.width-boxWidth)/2)
 			sy := max(0, (topArea-len(signLines))/2)
+			m.coverMap(sx, sy, boxWidth, len(signLines))
 			base = chrome.Overlay(base, m.width, strings.Join(signLines, "\n"), sx, sy)
 		} else {
 			boxLines := m.renderDialogueBox(layout, chrome)
 			boxTop := max(0, len(lines)-len(boxLines))
+			m.coverMap(0, boxTop, m.width, len(boxLines))
 			base = chrome.Overlay(base, m.width, strings.Join(boxLines, "\n"), 0, boxTop)
 		}
 	}
 	for _, screen := range m.screens {
 		base = screen.Render(m, base)
 	}
-	v.Content = base
-	return v
+	m.view.Content = base
+}
+
+// Bubble Tea draws images over text. Clip the same cached map to the cells
+// outside each panel, keeping an empty placement when completely covered.
+func (m *Model) coverMap(x, y, width, height int) {
+	if len(m.view.Images) == 0 {
+		return
+	}
+	panel := image.Rect(x, y, x+width, y+height)
+	var visible []tea.Image
+	for _, im := range m.view.Images {
+		box := image.Rect(im.X, im.Y, im.X+im.Width, im.Y+im.Height)
+		if im.Clip != nil {
+			box = *im.Clip
+		}
+		cut := box.Intersect(panel)
+		if cut.Empty() {
+			visible = append(visible, im)
+			continue
+		}
+		for _, part := range []image.Rectangle{
+			image.Rect(box.Min.X, box.Min.Y, box.Max.X, cut.Min.Y),
+			image.Rect(box.Min.X, cut.Max.Y, box.Max.X, box.Max.Y),
+			image.Rect(box.Min.X, cut.Min.Y, cut.Min.X, cut.Max.Y),
+			image.Rect(cut.Max.X, cut.Min.Y, box.Max.X, cut.Max.Y),
+		} {
+			if !part.Empty() {
+				im.Clip = &part
+				visible = append(visible, im)
+			}
+		}
+	}
+	if len(visible) == 0 {
+		im := m.view.Images[0]
+		im.Clip = &image.Rectangle{}
+		visible = append(visible, im)
+	}
+	m.view.Images = visible
 }
 
 func (m *Model) mapLines(frame render.Frame, h, x, y int) []string {

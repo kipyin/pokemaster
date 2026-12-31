@@ -57,49 +57,9 @@ func (m *Model) multiVisible(itemCount int) int {
 	return min(2, itemArea)
 }
 
-func (m *Model) normalizeDialogue() {
-	d := m.dialogue
-	if d == nil {
-		return
-	}
-	if d.kind == dialogueYesNo {
-		return
-	}
-	if d.kind == dialogueMulti {
-		if len(d.items) == 0 {
-			d.cursor, d.offset = 0, 0
-			return
-		}
-		if d.cursor >= len(d.items) {
-			d.cursor = len(d.items) - 1
-		}
-		visible := m.multiVisible(len(d.items))
-		maxOffset := max(0, len(d.items)-visible)
-		if d.offset > maxOffset {
-			d.offset = maxOffset
-		}
-		if d.offset < 0 {
-			d.offset = 0
-		}
-		if d.cursor < d.offset {
-			d.offset = d.cursor
-		}
-		if d.cursor >= d.offset+visible {
-			d.offset = d.cursor - visible + 1
-		}
-		return
-	}
-	pages := m.dialoguePages(d, m.layout())
-	d.clampPage(len(pages))
-	if d.phase == phaseTyping && d.page < len(pages) {
-		if d.revealed > pages[d.page].clusters {
-			d.revealed = pages[d.page].clusters
-		}
-		if d.revealed >= pages[d.page].clusters {
-			d.phase = phaseWaiting
-			d.gen++
-		}
-	}
+func (d *Dialogue) multiOffset(visible int) int {
+	offset := min(d.offset, d.cursor, len(d.items)-visible)
+	return max(0, offset, d.cursor-visible+1)
 }
 
 func blinkMarker(marker string) string {
@@ -169,21 +129,12 @@ func (m *Model) renderMessageBox(l Layout, chrome Chrome) []string {
 	contentWidth, maxLines, boxHeight := m.dialogueMetrics()
 	contentRows := boxHeight - 2
 	pages := m.dialoguePages(d, l)
-	idx := d.page
-	if idx >= len(pages) {
-		idx = len(pages) - 1
-	}
-	if idx < 0 {
-		idx = 0
-	}
+	idx := min(d.page, len(pages)-1)
 	page := pages[idx]
-	phase := d.phase
-	if phase == phaseTyping && d.revealed >= page.clusters {
-		phase = phaseWaiting
-	}
+	typing := d.typing(pages)
 	lines := make([]string, contentRows)
 	var shown []string
-	if phase == phaseTyping {
+	if typing {
 		shown = revealLines(page.lines, d.revealed, l, "▌", contentWidth)
 	} else {
 		shown = page.lines
@@ -191,12 +142,12 @@ func (m *Model) renderMessageBox(l Layout, chrome Chrome) []string {
 	for i := 0; i < len(shown) && i < maxLines && i < contentRows-1; i++ {
 		lines[i] = shown[i]
 	}
-	footer := "Z " + m.locale.Text(i18n.DialogueContinue)
-	if phase == phaseTyping {
-		footer = "Z " + m.locale.Text(i18n.DialogueComplete)
+	footer := m.locale.Format(i18n.DialogueActionKey, m.locale.Text(i18n.DialogueContinue))
+	if typing {
+		footer = m.locale.Format(i18n.DialogueActionKey, m.locale.Text(i18n.DialogueComplete))
 	}
 	right := ""
-	if phase == phaseWaiting && idx < len(pages)-1 {
+	if !typing && idx < len(pages)-1 {
 		right = blinkMarker(l.Symbols.More)
 	}
 	lines[contentRows-1] = l.Spread(footer, right, contentWidth)
@@ -225,9 +176,17 @@ func (m *Model) renderYesNoBlock(d *Dialogue, l Layout, chrome Chrome) []string 
 	for i, line := range prompt {
 		lines[i] = line
 	}
-	yesText := l.Symbols.Cursor + " " + m.locale.Text(i18n.DialogueYes)
-	noText := "  " + m.locale.Text(i18n.DialogueNo)
-	footer := "Z " + m.locale.Text(i18n.UIConfirm) + "  X " + m.locale.Text(i18n.UICancel)
+	setChoices := func(lines []string, fg, bg []Token, row int) {
+		for i, id := range []i18n.ID{i18n.DialogueYes, i18n.DialogueNo} {
+			prefix := "  "
+			if (id == i18n.DialogueYes) == d.choiceYes {
+				prefix = l.Symbols.Cursor + " "
+				fg[row+i], bg[row+i] = TokenSelectionFg, TokenSelectionBg
+			}
+			lines[row+i] = prefix + m.locale.Text(id)
+		}
+	}
+	footer := m.locale.Format(i18n.DialogueChoiceKeys, m.locale.Text(i18n.UIConfirm), m.locale.Text(i18n.UICancel))
 	lines[contentRows-1] = footer
 	if wide {
 		base := chrome.Window(Window{
@@ -238,12 +197,7 @@ func (m *Model) renderYesNoBlock(d *Dialogue, l Layout, chrome Chrome) []string 
 		popupLines := make([]string, popupRows)
 		popupFG := make([]Token, popupRows)
 		popupBG := make([]Token, popupRows)
-		popupLines[0], popupLines[1] = yesText, noText
-		if d.choiceYes {
-			popupFG[0], popupBG[0] = TokenSelectionFg, TokenSelectionBg
-		} else {
-			popupFG[1], popupBG[1] = TokenSelectionFg, TokenSelectionBg
-		}
+		setChoices(popupLines, popupFG, popupBG, 0)
 		popupWidth := min(18, max(10, m.width-4))
 		popup := chrome.Window(Window{
 			Lines: popupLines, Width: popupWidth, Height: popupRows + 2,
@@ -253,19 +207,7 @@ func (m *Model) renderYesNoBlock(d *Dialogue, l Layout, chrome Chrome) []string 
 		y := max(1, boxHeight-1-(popupRows+2))
 		return strings.Split(chrome.Overlay(base, m.width, popup, x, y), "\n")
 	}
-	optRow := contentRows - 3
-	if optRow < 0 {
-		optRow = 0
-	}
-	lines[optRow] = yesText
-	if optRow+1 < contentRows-1 {
-		lines[optRow+1] = noText
-	}
-	if d.choiceYes {
-		fg[optRow], bg[optRow] = TokenSelectionFg, TokenSelectionBg
-	} else if optRow+1 < contentRows-1 {
-		fg[optRow+1], bg[optRow+1] = TokenSelectionFg, TokenSelectionBg
-	}
+	setChoices(lines, fg, bg, contentRows-3)
 	return strings.Split(chrome.Window(Window{
 		Title: d.titleText(m.locale), Lines: lines, Width: m.width, Height: boxHeight,
 		Padding: 1, TitleToken: d.titleToken(), LineTokens: fg, LineBgs: bg,
@@ -281,15 +223,7 @@ func (m *Model) renderMultiBox(l Layout, chrome Chrome) []string {
 	bg := make([]Token, contentRows)
 	lines[0] = l.Truncate(d.bodyText(m.locale), contentWidth, l.Symbols.Ellipsis)
 	visible := m.multiVisible(len(d.items))
-	offset := d.offset
-	maxOffset := max(0, len(d.items)-visible)
-	offset = min(max(0, offset), maxOffset)
-	if d.cursor < offset {
-		offset = d.cursor
-	}
-	if d.cursor >= offset+visible {
-		offset = d.cursor - visible + 1
-	}
+	offset := d.multiOffset(visible)
 	for i := 0; i < visible && offset+i < len(d.items); i++ {
 		idx := offset + i
 		prefix := "  "
@@ -312,7 +246,7 @@ func (m *Model) renderMultiBox(l Layout, chrome Chrome) []string {
 		remaining := len(d.items) - (offset + visible)
 		lines[row] = l.Truncate(l.Symbols.More+" "+m.locale.Format(i18n.DialogueMoreItems, remaining), contentWidth, l.Symbols.Ellipsis)
 	}
-	footer := "Z " + m.locale.Text(i18n.DialogueToggle) + "  Enter " + m.locale.Text(i18n.UIConfirm) + "  X " + m.locale.Text(i18n.UICancel)
+	footer := m.locale.Format(i18n.DialogueMultiKeys, m.locale.Text(i18n.DialogueToggle), m.locale.Text(i18n.UIConfirm), m.locale.Text(i18n.UICancel))
 	lines[contentRows-1] = l.Truncate(footer, contentWidth, l.Symbols.Ellipsis)
 	return strings.Split(chrome.Window(Window{
 		Title: d.titleText(m.locale), Lines: lines, Width: m.width, Height: boxHeight,
@@ -325,22 +259,16 @@ func (m *Model) renderSignBox(l Layout, chrome Chrome) []string {
 	boxWidth, boxHeight, contentWidth, bodyRows := m.signMetrics()
 	contentRows := boxHeight - 2
 	pages := m.dialoguePages(d, l)
-	idx := d.page
-	if idx >= len(pages) {
-		idx = len(pages) - 1
-	}
-	if idx < 0 {
-		idx = 0
-	}
+	idx := min(d.page, len(pages)-1)
 	lines := make([]string, contentRows)
 	page := pages[idx]
 	for i := 0; i < len(page.lines) && i < bodyRows && i < contentRows-1; i++ {
 		lines[i] = page.lines[i]
 	}
-	footer := "Z " + m.locale.Text(i18n.UIClose)
+	footer := m.locale.Format(i18n.DialogueActionKey, m.locale.Text(i18n.UIClose))
 	right := ""
 	if idx < len(pages)-1 {
-		footer = "Z " + m.locale.Text(i18n.DialogueContinue)
+		footer = m.locale.Format(i18n.DialogueActionKey, m.locale.Text(i18n.DialogueContinue))
 		right = blinkMarker(l.Symbols.More)
 	}
 	lines[contentRows-1] = l.Spread(footer, right, contentWidth)

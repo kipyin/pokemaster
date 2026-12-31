@@ -163,7 +163,7 @@ type Dialogue struct {
 	body      dialogueText
 	page      int
 	revealed  int
-	gen       int
+	pending   *dialogueTickMsg
 	choiceYes bool
 	onChoice  func(bool)
 	items     []MultiItem
@@ -173,10 +173,10 @@ type Dialogue struct {
 	onMulti   func([]bool)
 }
 
-type dialogueTickMsg struct{ gen int }
+type dialogueTickMsg struct{ revealed int }
 
 func newGameDialogue(msg game.Message) *Dialogue {
-	d := &Dialogue{fromGame: true, message: msg, speaker: SpeakerNarrator, phase: phaseTyping, gen: 1}
+	d := &Dialogue{fromGame: true, message: msg, speaker: SpeakerNarrator, phase: phaseTyping}
 	switch msg.ID {
 	case i18n.Healed:
 		d.speaker, d.title = SpeakerNeutral, i18n.DialogueSpeakerAhe
@@ -191,7 +191,7 @@ func newGameDialogue(msg game.Message) *Dialogue {
 }
 
 func newMessageDialogue(speaker Speaker, title i18n.ID, body dialogueText) *Dialogue {
-	return &Dialogue{kind: dialogueMessage, phase: phaseTyping, speaker: speaker, title: title, body: body, gen: 1}
+	return &Dialogue{kind: dialogueMessage, phase: phaseTyping, speaker: speaker, title: title, body: body}
 }
 
 // NewYesNoDialogue builds a Yes/No choice with the scenario default selected.
@@ -285,22 +285,28 @@ func (d *Dialogue) pages(l i18n.Locale, layout Layout, width, maxLines int) []di
 	return pages
 }
 
-func (d *Dialogue) clampPage(pageCount int) {
-	if d.page >= pageCount {
-		d.page = max(0, pageCount-1)
-	}
-	if d.page < 0 {
-		d.page = 0
-	}
+// A shorter translation or a layout with fewer pages may already be complete.
+// Keep the original page and reveal count until the player advances.
+func (d *Dialogue) typing(pages []dialoguePage) bool {
+	return d.phase == phaseTyping && d.page < len(pages) && d.revealed < pages[d.page].clusters
 }
 
 func (m *Model) tickCmd() tea.Cmd {
 	d := m.dialogue
-	if d == nil {
+	if d == nil || d.pending != nil || !m.viewportReady() || len(m.screens) > 0 || d.phase != phaseTyping {
 		return nil
 	}
-	gen := d.gen
-	return tea.Tick(m.textSpeed.Interval(), func(time.Time) tea.Msg {
-		return dialogueTickMsg{gen: gen}
+	if !d.typing(m.dialoguePages(d, m.layout())) {
+		return nil
+	}
+	return d.scheduleTick(m.textSpeed)
+}
+
+func (d *Dialogue) scheduleTick(speed TextSpeed) tea.Cmd {
+	// Only this tick may advance this page, even if a dialogue is closed and reopened.
+	tick := &dialogueTickMsg{revealed: d.revealed + 1}
+	d.pending = tick
+	return tea.Tick(speed.Interval(), func(time.Time) tea.Msg {
+		return tick
 	})
 }

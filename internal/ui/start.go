@@ -180,5 +180,6 @@ func (s *startMenu) Render(m *Model, base string) string {
 	if x < 0 {
 		x = 0
 	}
+	m.coverMap(x, top, width, len(lines)+2)
 	return chrome.Overlay(base, m.width, panel, x, top)
 }
