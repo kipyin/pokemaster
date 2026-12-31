@@ -40,7 +40,11 @@ func (m *Model) dialoguePages(d *Dialogue, l Layout) []dialoguePage {
 		_, _, contentWidth, bodyRows := m.signMetrics()
 		return d.pages(m.locale, l, contentWidth, bodyRows)
 	}
-	contentWidth, maxLines, _ := m.dialogueMetrics()
+	contentWidth, maxLines, boxHeight := m.dialogueMetrics()
+	if d.fromGame && m.game.Fighting() {
+		// Reserve two health rows, the action row and both borders.
+		maxLines = min(maxLines, boxHeight-5)
+	}
 	return d.pages(m.locale, l, contentWidth, maxLines)
 }
 
@@ -126,34 +130,48 @@ func (m *Model) renderDialogueBox(l Layout, chrome Chrome) []string {
 
 func (m *Model) renderMessageBox(l Layout, chrome Chrome) []string {
 	d := m.dialogue
-	contentWidth, maxLines, boxHeight := m.dialogueMetrics()
+	contentWidth, _, boxHeight := m.dialogueMetrics()
 	contentRows := boxHeight - 2
 	pages := m.dialoguePages(d, l)
 	idx := min(d.page, len(pages)-1)
 	page := pages[idx]
 	typing := d.typing(pages)
+	battle := d.fromGame && m.game.Fighting()
 	lines := make([]string, contentRows)
-	var shown []string
+	var fg, bg []Token
+	shown := page.lines
+	action := i18n.DialogueContinue
+	right := ""
 	if typing {
 		shown = revealLines(page.lines, d.revealed, l, "▌", contentWidth)
-	} else {
-		shown = page.lines
-	}
-	for i := 0; i < len(shown) && i < maxLines && i < contentRows-1; i++ {
-		lines[i] = shown[i]
-	}
-	footer := m.locale.Format(i18n.DialogueActionKey, m.locale.Text(i18n.DialogueContinue))
-	if typing {
-		footer = m.locale.Format(i18n.DialogueActionKey, m.locale.Text(i18n.DialogueComplete))
-	}
-	right := ""
-	if !typing && idx < len(pages)-1 {
+		action = i18n.DialogueComplete
+	} else if idx < len(pages)-1 {
 		right = blinkMarker(l.Symbols.More)
+	} else if battle {
+		action = i18n.UIConfirm
 	}
-	lines[contentRows-1] = l.Spread(footer, right, contentWidth)
+	body := lines[:contentRows-1]
+	if battle {
+		fg = []Token{TokenAccentGold, TokenAccentGold}
+		bg = make([]Token, contentRows)
+		bg[contentRows-1] = TokenPanelHUD
+		player, wild := m.healthLabels()
+		if l.StringWidth(player)+l.StringWidth(wild) < contentWidth {
+			lines[0] = l.Spread(player, wild, contentWidth)
+		} else {
+			lines[0], lines[1] = player, wild
+		}
+		body = body[2:]
+		keys := m.locale.Format(i18n.DialogueBattleKeys, m.locale.Text(action))
+		lines[contentRows-1] = l.Spread(m.battleMenu(), keys+right, contentWidth)
+	} else {
+		footer := m.locale.Format(i18n.DialogueActionKey, m.locale.Text(action))
+		lines[contentRows-1] = l.Spread(footer, right, contentWidth)
+	}
+	copy(body, shown)
 	return strings.Split(chrome.Window(Window{
 		Title: d.titleText(m.locale), Lines: lines, Width: m.width, Height: boxHeight,
-		Padding: 1, TitleToken: d.titleToken(),
+		Padding: 1, TitleToken: d.titleToken(), LineTokens: fg, LineBgs: bg,
 	}), "\n")
 }
 

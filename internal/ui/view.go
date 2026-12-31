@@ -123,6 +123,15 @@ func health(l i18n.Locale, name string, hp, total int) string {
 	return l.Format(i18n.HUDHealth, name, strings.Repeat("=", n), strings.Repeat(" ", 8-n), hp, total)
 }
 
+func (m *Model) healthLabels() (player, wild string) {
+	s, l := m.game.Snapshot, m.locale
+	player = health(l, l.Text(i18n.Star), s.HP, game.MaxHP)
+	if s.Fighting() {
+		wild = health(l, speciesName(l, s.Battle.Wild), s.Battle.HP, s.Battle.MaxHP)
+	}
+	return player, wild
+}
+
 func speciesName(l i18n.Locale, species game.Species) string {
 	id := [...]i18n.ID{
 		game.Star: i18n.Star, game.Bud: i18n.Bud, game.Moth: i18n.Moth, game.Ray: i18n.Ray,
@@ -161,6 +170,14 @@ func hint(l i18n.Locale, s game.Snapshot) string {
 	}
 }
 
+func (m *Model) battleMenu() string {
+	attack, run := m.locale.Text(i18n.Attack), m.locale.Text(i18n.Run)
+	if m.game.Battle.Flee {
+		return attack + " [" + run + "]"
+	}
+	return "[" + attack + "] " + run
+}
+
 func (m *Model) controls() string {
 	s, l := m.game.Snapshot, m.locale
 	layout := m.layout()
@@ -175,12 +192,7 @@ func (m *Model) controls() string {
 	full, short, compact := i18n.ExploreKeys, i18n.ExploreShort, i18n.ExploreCompact
 	menu := ""
 	if s.Fighting() {
-		attack, run := l.Text(i18n.Attack), l.Text(i18n.Run)
-		if s.Battle.Flee {
-			menu = attack + " [" + run + "]  "
-		} else {
-			menu = "[" + attack + "] " + run + "  "
-		}
+		menu = m.battleMenu() + "  "
 		full, short, compact = i18n.BattleKeys, i18n.BattleShort, i18n.BattleCompact
 	} else if s.Message.ID != i18n.None {
 		full, short, compact = i18n.DialogueKeys, i18n.DialogueShort, i18n.DialogueCompact
@@ -206,10 +218,7 @@ func (m *Model) hud(label string) string {
 		colors = l.Text(i18n.HUDColorRGB)
 	}
 	place := fmt.Sprintf("%s  (%d,%d)", name, s.Pos.X, s.Pos.Y)
-	stats, detail := health(l, l.Text(i18n.Star), s.HP, game.MaxHP), ""
-	if s.Fighting() {
-		detail = health(l, speciesName(l, s.Battle.Wild), s.Battle.HP, s.Battle.MaxHP)
-	}
+	stats, detail := m.healthLabels()
 	line := func(style lipgloss.Style, left, right string) string {
 		return style.Render(" " + layout.Spread(left, right, max(0, m.width-2)) + " ")
 	}

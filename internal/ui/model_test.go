@@ -89,6 +89,40 @@ func TestCapabilityPrecedence(t *testing.T) {
 	}
 }
 
+func TestBattleDialogueKeepsHUDVisible(t *testing.T) {
+	for _, l := range []i18n.Locale{i18n.EN, i18n.ZH} {
+		for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 40, Height: 14}} {
+			m := New(3, "chars", terminal(t, "Apple_Terminal"), l)
+			for range 3 {
+				m.game.Move(game.Down)
+			}
+			m.Update(size)
+			check := func(selected, action i18n.ID, player, wild string) {
+				t.Helper()
+				plain := checkViewBounds(t, m, size.Width, size.Height)
+				for _, want := range []string{player, wild, "[" + l.Text(selected) + "]", "A/D", "Space", l.Text(action)} {
+					if !strings.Contains(plain, want) {
+						t.Fatalf("%s %v missing %q:\n%s", l, size, want, plain)
+					}
+				}
+			}
+			check(i18n.Attack, i18n.DialogueComplete, "32/32", "16/16")
+			pressRune(m, 'z')
+			check(i18n.Attack, i18n.UIConfirm, "32/32", "16/16")
+			pressRune(m, 'z')
+			check(i18n.Attack, i18n.DialogueComplete, "28/32", "8/16")
+			pressRune(m, 'd')
+			check(i18n.Run, i18n.DialogueComplete, "28/32", "8/16")
+			pressRune(m, 'z')
+			check(i18n.Run, i18n.UIConfirm, "28/32", "8/16")
+			pressRune(m, 'z')
+			if m.game.Message.ID != i18n.Escaped || strings.Contains(viewPlain(m), "A/D") {
+				t.Fatal("confirming Run should leave battle and hide its controls")
+			}
+		}
+	}
+}
+
 func TestSwitchResizeAndBattle(t *testing.T) {
 	m := New(3, "auto", terminal(t, "ghostty"), i18n.ZH)
 	now := time.Unix(10, 0)

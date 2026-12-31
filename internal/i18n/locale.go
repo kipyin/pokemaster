@@ -164,6 +164,7 @@ const (
 	DialogueSpeakerNarrator
 	DialogueHint
 	DialogueActionKey
+	DialogueBattleKeys
 	DialogueChoiceKeys
 	DialogueMultiKeys
 	DialogueBodyHealed

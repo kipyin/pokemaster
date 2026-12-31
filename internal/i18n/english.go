@@ -116,6 +116,7 @@ var english = [messageCount]string{
 	DialogueSpeakerNarrator:     "Narrator",
 	DialogueHint:                "W/S Pick  Z OK  X Cancel",
 	DialogueActionKey:           "Z %s",
+	DialogueBattleKeys:          "A/D  Z/Space %s",
 	DialogueChoiceKeys:          "Z %s  X %s",
 	DialogueMultiKeys:           "Z %s  Enter %s  X %s",
 	DialogueBodyHealed:          "Looking lively again! Back to full HP.",

@@ -116,6 +116,7 @@ var chinese = [messageCount]string{
 	DialogueSpeakerNarrator:     "旁白",
 	DialogueHint:                "W/S 选择  Z 确认  X 取消",
 	DialogueActionKey:           "Z %s",
+	DialogueBattleKeys:          "A/D  Z/Space %s",
 	DialogueChoiceKeys:          "Z %s  X %s",
 	DialogueMultiKeys:           "Z %s  Enter %s  X %s",
 	DialogueBodyHealed:          "好啦，小家伙又精神了！HP 已回满。",
