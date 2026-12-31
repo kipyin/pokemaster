@@ -38,10 +38,10 @@ func (m *Model) draw() tea.View {
 		}}
 	}
 	lines = append(lines, strings.Split(m.hud(label), "\n")...)
+	layout := m.layout()
+	base := strings.Join(padLines(lines, m.width, layout), "\n")
 	if m.dialogue != nil {
-		layout := m.layout()
 		chrome := NewChrome(FrameClear, m.terminal.Profile, m.terminal.AmbiguousWide)
-		base := strings.Join(padLines(lines, m.width, layout), "\n")
 		if m.dialogue.kind == dialogueSign {
 			boxWidth, _, _, _ := m.signMetrics()
 			signLines := m.renderSignBox(layout, chrome)
@@ -49,16 +49,17 @@ func (m *Model) draw() tea.View {
 			topArea := max(4, m.height-dialogueBox)
 			sx := max(0, (m.width-boxWidth)/2)
 			sy := max(0, (topArea-len(signLines))/2)
-			out := chrome.Overlay(base, m.width, strings.Join(signLines, "\n"), sx, sy)
-			lines = strings.Split(out, "\n")
+			base = chrome.Overlay(base, m.width, strings.Join(signLines, "\n"), sx, sy)
 		} else {
 			boxLines := m.renderDialogueBox(layout, chrome)
 			boxTop := max(0, len(lines)-len(boxLines))
-			out := chrome.Overlay(base, m.width, strings.Join(boxLines, "\n"), 0, boxTop)
-			lines = strings.Split(out, "\n")
+			base = chrome.Overlay(base, m.width, strings.Join(boxLines, "\n"), 0, boxTop)
 		}
 	}
-	v.Content = strings.Join(lines, "\n")
+	for _, screen := range m.screens {
+		base = screen.Render(m, base)
+	}
+	v.Content = base
 	return v
 }
 
@@ -123,6 +124,14 @@ func hint(l i18n.Locale, s game.Snapshot) string {
 func (m *Model) controls() string {
 	s, l := m.game.Snapshot, m.locale
 	layout := m.layout()
+	if len(m.screens) > 0 {
+		for _, id := range []i18n.ID{i18n.MenuStartKeys, i18n.MenuStartShort, i18n.MenuStartCompact} {
+			if text := l.Text(id); layout.StringWidth(text) <= m.width-2 {
+				return text
+			}
+		}
+		return l.Text(i18n.MenuStartCompact)
+	}
 	full, short, compact := i18n.ExploreKeys, i18n.ExploreShort, i18n.ExploreCompact
 	menu := ""
 	if s.Fighting() {
@@ -167,6 +176,11 @@ func (m *Model) hud(label string) string {
 	messageHint := hint(l, s)
 	if m.dialogue != nil && m.dialogue.kind == dialogueSign {
 		messageHint = ""
+	}
+	if m.confirmOpen() {
+		messageHint = l.Text(i18n.DialogueHint)
+	} else if len(m.screens) > 0 {
+		messageHint = l.Text(i18n.MenuStartHint)
 	}
 	return strings.Join([]string{
 		line(theme.Style(TokenStatusFg, TokenStatusBg).Bold(true), place, label+"  "+colors),

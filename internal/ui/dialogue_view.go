@@ -207,7 +207,10 @@ func (m *Model) renderMessageBox(l Layout, chrome Chrome) []string {
 }
 
 func (m *Model) renderYesNoBox(l Layout, chrome Chrome) []string {
-	d := m.dialogue
+	return m.renderYesNoBlock(m.dialogue, l, chrome)
+}
+
+func (m *Model) renderYesNoBlock(d *Dialogue, l Layout, chrome Chrome) []string {
 	contentWidth, _, boxHeight := m.dialogueMetrics()
 	contentRows := boxHeight - 2
 	wide := m.width >= 80

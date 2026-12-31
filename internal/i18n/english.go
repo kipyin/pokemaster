@@ -62,6 +62,11 @@ var english = [messageCount]string{
 	MenuStartPartyCount:     "Party %d/%d",
 	MenuStartItemCount:      "Items %d",
 	MenuStartTrainerSummary: "%s  Lv.%d  HP %d/%d",
+	MenuStartHint:           "W/S Pick · Z OK · X Back · Esc Close",
+	MenuStartKeys:           "W/S Pick · Z OK · X Back · L Lang · Q Quit",
+	MenuStartShort:          "W/S Pick  Z OK  X Back  L Lang  Q Quit",
+	MenuStartCompact:        "W/S Z X L Q",
+	MenuStartExitPrompt:     "Quit the game?",
 
 	MenuOptionsTitle:        "Options",
 	MenuOptionsPanelTitle:   "Settings",

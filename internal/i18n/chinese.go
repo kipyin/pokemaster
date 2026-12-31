@@ -62,6 +62,11 @@ var chinese = [messageCount]string{
 	MenuStartPartyCount:     "队伍 %d/%d",
 	MenuStartItemCount:      "道具 %d 件",
 	MenuStartTrainerSummary: "%s  Lv.%d  HP %d/%d",
+	MenuStartHint:           "W/S 选择 · Z 确认 · X 返回 · Esc 关闭",
+	MenuStartKeys:           "W/S 选择 · Z 确认 · X 返回 · L 语言 · Q 退出",
+	MenuStartShort:          "W/S 选  Z 确认  X 返回  L 语言  Q 退出",
+	MenuStartCompact:        "W/S Z X L Q",
+	MenuStartExitPrompt:     "确定要退出游戏吗？",
 
 	MenuOptionsTitle:        "设置",
 	MenuOptionsPanelTitle:   "选项",

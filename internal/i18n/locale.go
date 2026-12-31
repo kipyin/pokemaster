@@ -111,6 +111,11 @@ const (
 	MenuStartPartyCount
 	MenuStartItemCount
 	MenuStartTrainerSummary
+	MenuStartHint
+	MenuStartKeys
+	MenuStartShort
+	MenuStartCompact
+	MenuStartExitPrompt
 
 	MenuOptionsTitle
 	MenuOptionsPanelTitle

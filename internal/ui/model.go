@@ -45,17 +45,20 @@ func envFlag(key string) bool {
 }
 
 type Model struct {
-	game          *game.Game
-	terminal      Terminal
-	mode          string
-	locale        i18n.Locale
-	imageProtocol tea.ImageProtocol
-	width, height int
-	now           func() time.Time
-	lastMove      time.Time
-	view          tea.View
-	textSpeed     TextSpeed
-	dialogue      *Dialogue
+	game            *game.Game
+	terminal        Terminal
+	mode            string
+	locale          i18n.Locale
+	imageProtocol   tea.ImageProtocol
+	width, height   int
+	now             func() time.Time
+	lastMove        time.Time
+	view            tea.View
+	textSpeed       TextSpeed
+	dialogue        *Dialogue
+	screens         []Screen
+	screenFactories map[string]func() Screen
+	startProviders  []StartProvider
 }
 
 func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
@@ -65,10 +68,15 @@ func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
 			mode = "kitty"
 		}
 	}
-	return &Model{
+	m := &Model{
 		game: game.New(seed), terminal: t, mode: mode, locale: locale,
 		now: time.Now, view: tea.View{AltScreen: true}, textSpeed: TextSpeedMid,
+		screenFactories: map[string]func() Screen{
+			"options": func() Screen { return &panelScreen{title: i18n.MenuStartOptions} },
+		},
+		startProviders: []StartProvider{coreStartProvider},
 	}
+	return m
 }
 
 // SetTextSpeed selects the typewriter cadence used for the next page.
@@ -152,8 +160,6 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		switch code {
-		case 'q':
-			return m, tea.Quit
 		case 'l':
 			m.locale = m.locale.Toggle()
 			m.normalizeDialogue()
@@ -172,6 +178,24 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.view = m.draw()
 			return m, nil
 		}
+		if code == 'q' {
+			if len(m.screens) == 0 && m.dialogue == nil {
+				return m, tea.Quit
+			}
+			if !m.confirmOpen() {
+				m.pushExitConfirm()
+			}
+			m.view = m.draw()
+			return m, nil
+		}
+		if len(m.screens) > 0 {
+			pop, cmd := m.topScreen().Key(m, code)
+			if pop {
+				m.popScreen()
+			}
+			m.view = m.draw()
+			return m, cmd
+		}
 		if m.dialogue != nil {
 			cmd := m.handleDialogueKey(code)
 			m.normalizeDialogue()
@@ -179,6 +203,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, cmd
 		}
 		switch code {
+		case tea.KeyEscape, 'm':
+			if !m.game.Fighting() && m.width >= 40 && m.height >= 14 {
+				m.pushScreen(newStartMenu())
+			}
 		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
 			m.game.Confirm()
 		case 'w', tea.KeyUp:
