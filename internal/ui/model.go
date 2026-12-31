@@ -3,20 +3,23 @@ package ui
 
 import (
 	"os"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/kipyin/pokemaster/internal/config"
 	"github.com/kipyin/pokemaster/internal/game"
 	"github.com/kipyin/pokemaster/internal/i18n"
 	"github.com/kipyin/pokemaster/internal/render"
 )
 
 type Terminal struct {
-	Kitty   bool
-	Profile colorprofile.Profile
+	Kitty         bool
+	Profile       colorprofile.Profile
+	AmbiguousWide bool
 }
 
 func Detect(tty bool) Terminal {
@@ -25,7 +28,11 @@ func Detect(tty bool) Terminal {
 	mux := os.Getenv("TMUX") != "" || os.Getenv("STY") != "" || strings.HasPrefix(term, "screen") || strings.HasPrefix(term, "tmux")
 	direct := tty && term != "dumb" && !mux && os.Getenv("SSH_TTY") == "" && os.Getenv("SSH_CONNECTION") == ""
 	known := program == "ghostty" || program == "kitty" || (program == "" && (term == "xterm-kitty" || term == "xterm-ghostty"))
-	t := Terminal{Kitty: direct && known, Profile: colorprofile.ANSI256}
+	t := Terminal{
+		Kitty:         direct && known,
+		Profile:       colorprofile.ANSI256,
+		AmbiguousWide: envFlag("RUNEWIDTH_EASTASIAN"),
+	}
 	color := strings.ToLower(os.Getenv("COLORTERM"))
 	if color == "truecolor" || color == "24bit" || t.Kitty {
 		t.Profile = colorprofile.TrueColor
@@ -33,16 +40,31 @@ func Detect(tty bool) Terminal {
 	return t
 }
 
+func envFlag(key string) bool {
+	value, err := strconv.ParseBool(os.Getenv(key))
+	return err == nil && value
+}
+
 type Model struct {
-	game          *game.Game
-	terminal      Terminal
-	mode          string
-	locale        i18n.Locale
-	imageProtocol tea.ImageProtocol
-	width, height int
-	now           func() time.Time
-	lastMove      time.Time
-	view          tea.View
+	game             *game.Game
+	terminal         Terminal
+	mode             string
+	locale           i18n.Locale
+	imageProtocol    tea.ImageProtocol
+	width, height    int
+	now              func() time.Time
+	lastMove         time.Time
+	view             tea.View
+	textSpeed        TextSpeed
+	frame            Frame
+	dialogue         *Dialogue
+	screens          []Screen
+	screenFactories  map[string]func() Screen
+	startProviders   []StartProvider
+	configPath       string
+	baseConfig       config.Config
+	langOverride     bool
+	rendererOverride bool
 }
 
 func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
@@ -52,10 +74,112 @@ func New(seed int64, mode string, t Terminal, locale i18n.Locale) *Model {
 			mode = "kitty"
 		}
 	}
-	return &Model{
+	m := &Model{
 		game: game.New(seed), terminal: t, mode: mode, locale: locale,
-		now: time.Now, view: tea.View{AltScreen: true},
+		now: time.Now, view: tea.View{AltScreen: true}, textSpeed: TextSpeedMid, frame: FrameClear,
+		screenFactories: map[string]func() Screen{
+			"options": func() Screen { return newOptionsScreen() },
+		},
+		startProviders: []StartProvider{coreStartProvider},
 	}
+	return m
+}
+
+// SetTextSpeed selects the typewriter cadence used for the next page.
+func (m *Model) SetTextSpeed(speed TextSpeed) {
+	if speed < TextSpeedSlow || speed > TextSpeedFast {
+		speed = TextSpeedMid
+	}
+	m.textSpeed = speed
+}
+
+func (m *Model) TextSpeed() TextSpeed { return m.textSpeed }
+
+// SetFrame selects the border glyph set used by every interface panel.
+func (m *Model) SetFrame(frame Frame) {
+	if frame < FrameClear || frame > FrameRound {
+		frame = FrameClear
+	}
+	m.frame = frame
+}
+
+// Frame returns the active border glyph set.
+func (m *Model) Frame() Frame { return m.frame }
+
+// SetConfig installs the config file path and the last persisted settings.
+func (m *Model) SetConfig(path string, base config.Config) {
+	m.configPath = path
+	m.baseConfig = base
+}
+
+// SetConfigOverrides marks settings overridden for this session by CLI flags.
+// Overridden fields are not written back until changed in Options.
+func (m *Model) SetConfigOverrides(language, renderer bool) {
+	m.langOverride = language
+	m.rendererOverride = renderer
+}
+
+func (m *Model) persistConfig() error {
+	if m.configPath == "" {
+		return nil
+	}
+	cfg := m.baseConfig
+	cfg.Version = config.Version
+	cfg.TextSpeed = m.textSpeed.String()
+	cfg.Frame = int(m.frame)
+	if !m.langOverride {
+		cfg.Language = string(m.locale)
+	}
+	if !m.rendererOverride {
+		cfg.Renderer = m.rendererSetting()
+	}
+	if err := config.Save(m.configPath, cfg); err != nil {
+		return err
+	}
+	m.baseConfig = cfg
+	return nil
+}
+
+func (m *Model) chrome() Chrome {
+	return NewChrome(m.frame, m.terminal.Profile, m.terminal.AmbiguousWide)
+}
+
+func (m *Model) rendererWarning() string {
+	if m.mode != "kitty" {
+		return ""
+	}
+	_, label := m.renderer()
+	if label == m.locale.Text(i18n.Kitty) {
+		return ""
+	}
+	return label
+}
+
+func (m *Model) rendererSetting() string {
+	switch m.mode {
+	case "kitty":
+		return "kitty"
+	case "chars":
+		return "chars"
+	default:
+		return "half"
+	}
+}
+
+// OpenYesNo starts a modal Yes/No choice outside the game message stream.
+func (m *Model) OpenYesNo(title, prompt i18n.ID, intent ChoiceIntent, onChoice func(bool)) {
+	d := NewYesNoDialogue(title, prompt, intent)
+	d.onChoice = onChoice
+	m.dialogue = d
+	m.draw()
+}
+
+// OpenMultiSelect starts a modal multi-select list outside the game message stream.
+func (m *Model) OpenMultiSelect(title, prompt i18n.ID, items []MultiItem, onConfirm func([]bool)) {
+	d := NewMultiDialogue(title, prompt, items)
+	d.onMulti = onConfirm
+	m.dialogue = d
+	m.draw()
 }
 
 // Protocol lets Bubble Tea verify direct Kitty and Ghostty connections.
@@ -76,17 +200,36 @@ func (m *Model) Init() tea.Cmd {
 
 func (m *Model) View() tea.View { return m.view }
 
+func (m *Model) layout() Layout {
+	return NewLayout(m.terminal.AmbiguousWide)
+}
+
+func (m *Model) viewportReady() bool {
+	return m.width >= 40 && m.height >= 14
+}
+
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.width, m.height = msg.Width, msg.Height
+		cmd := m.syncDialogue()
+		m.draw()
+		return m, cmd
 	case tea.ImageSupportMsg:
 		m.imageProtocol = msg.Protocol
+		m.draw()
+		return m, nil
 	case tea.ColorProfileMsg:
 		if msg.Profile == m.terminal.Profile {
 			return m, nil
 		}
 		m.terminal.Profile = msg.Profile
+		m.draw()
+		return m, nil
+	case *dialogueTickMsg:
+		cmd := m.handleDialogueTick(msg)
+		m.draw()
+		return m, cmd
 	case tea.KeyPressMsg:
 		code := unicode.ToLower(msg.Code)
 		if code == 'c' && msg.Mod&tea.ModCtrl != 0 && msg.Mod&tea.ModAlt == 0 {
@@ -95,19 +238,59 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if msg.Mod&(tea.ModCtrl|tea.ModAlt) != 0 {
 			return m, nil
 		}
-		before, mode, locale := m.game.Snapshot, m.mode, m.locale
 		switch code {
-		case 'q':
-			return m, tea.Quit
 		case 'l':
 			m.locale = m.locale.Toggle()
+			m.draw()
+			return m, m.tickCmd()
 		case '1':
 			m.mode = "kitty"
+			m.draw()
+			return m, nil
 		case '2':
 			m.mode = "halfblock"
+			m.draw()
+			return m, nil
 		case '3':
 			m.mode = "chars"
-		case tea.KeyEnter, tea.KeySpace, 'e':
+			m.draw()
+			return m, nil
+		}
+		if code == 'q' && len(m.screens) == 0 && m.dialogue == nil {
+			return m, tea.Quit
+		}
+		if !m.viewportReady() {
+			return m, nil
+		}
+		if code == 'q' {
+			if !m.confirmOpen() {
+				m.pushExitConfirm()
+			}
+			m.draw()
+			return m, nil
+		}
+		if len(m.screens) > 0 {
+			pop, cmd := m.topScreen().Key(m, code)
+			if pop {
+				m.popScreen()
+				if cmd == nil {
+					cmd = m.tickCmd()
+				}
+			}
+			m.draw()
+			return m, cmd
+		}
+		if m.dialogue != nil {
+			cmd := m.handleDialogueKey(code)
+			m.draw()
+			return m, cmd
+		}
+		switch code {
+		case tea.KeyEscape, 'm':
+			if !m.game.Fighting() {
+				m.pushScreen(newStartMenu())
+			}
+		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
 			m.game.Confirm()
 		case 'w', tea.KeyUp:
 			m.move(game.Up)
@@ -118,14 +301,153 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		case 'd', tea.KeyRight:
 			m.move(game.Right)
 		}
-		if mode == m.mode && locale == m.locale && before == m.game.Snapshot {
-			return m, nil
-		}
+		cmd := m.syncDialogue()
+		m.draw()
+		return m, cmd
 	default:
 		return m, nil
 	}
-	m.view = m.draw()
-	return m, nil
+}
+
+func (m *Model) syncDialogue() tea.Cmd {
+	msg := m.game.Snapshot.Message
+	if m.dialogue == nil || m.dialogue.fromGame {
+		if msg.ID == i18n.None {
+			m.dialogue = nil
+		} else if m.dialogue == nil || m.dialogue.message != msg {
+			m.dialogue = newGameDialogue(msg)
+		}
+	}
+	return m.tickCmd()
+}
+
+func (m *Model) handleDialogueTick(msg *dialogueTickMsg) tea.Cmd {
+	d := m.dialogue
+	if d == nil || d.pending != msg {
+		return nil
+	}
+	d.pending = nil
+	if !m.viewportReady() || len(m.screens) > 0 {
+		return nil
+	}
+	pages := m.dialoguePages(d, m.layout())
+	if !d.typing(pages) {
+		return nil
+	}
+	d.revealed = msg.revealed
+	if !d.typing(pages) {
+		d.phase = phaseWaiting
+		return nil
+	}
+	return d.scheduleTick(m.textSpeed)
+}
+
+func (m *Model) closeGameDialogue() tea.Cmd {
+	m.game.Confirm()
+	m.dialogue = nil
+	return m.syncDialogue()
+}
+
+func (m *Model) handleDialogueKey(code rune) tea.Cmd {
+	d := m.dialogue
+	switch d.kind {
+	case dialogueYesNo:
+		switch code {
+		case 'w', tea.KeyUp, 'a', tea.KeyLeft:
+			d.choiceYes = true
+		case 's', tea.KeyDown, 'd', tea.KeyRight:
+			d.choiceYes = false
+		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
+			yes, cb := d.choiceYes, d.onChoice
+			m.dialogue = nil
+			if cb != nil {
+				cb(yes)
+			}
+		case 'x', tea.KeyEscape:
+			cb := d.onChoice
+			m.dialogue = nil
+			if cb != nil {
+				cb(false)
+			}
+		}
+		return nil
+	case dialogueMulti:
+		switch code {
+		case 'w', tea.KeyUp:
+			if d.cursor > 0 {
+				d.cursor--
+			}
+			d.offset = d.multiOffset(m.multiVisible(len(d.items)))
+		case 's', tea.KeyDown:
+			if d.cursor < len(d.items)-1 {
+				d.cursor++
+			}
+			d.offset = d.multiOffset(m.multiVisible(len(d.items)))
+		case 'z', tea.KeySpace:
+			if d.cursor >= 0 && d.cursor < len(d.selected) {
+				d.selected[d.cursor] = !d.selected[d.cursor]
+			}
+		case tea.KeyEnter, 'e':
+			selected, cb := append([]bool(nil), d.selected...), d.onMulti
+			m.dialogue = nil
+			if cb != nil {
+				cb(selected)
+			}
+		case 'x', tea.KeyEscape:
+			m.dialogue = nil
+		}
+		return nil
+	default:
+		if d.fromGame && m.game.Fighting() {
+			switch code {
+			case 'w', tea.KeyUp:
+				m.move(game.Up)
+				return nil
+			case 's', tea.KeyDown:
+				m.move(game.Down)
+				return nil
+			case 'a', tea.KeyLeft:
+				m.move(game.Left)
+				return nil
+			case 'd', tea.KeyRight:
+				m.move(game.Right)
+				return nil
+			}
+		}
+		switch code {
+		case 'z', tea.KeyEnter, tea.KeySpace, 'e':
+			pages := m.dialoguePages(d, m.layout())
+			if d.typing(pages) {
+				d.revealed = pages[d.page].clusters
+				d.phase = phaseWaiting
+				d.pending = nil
+				return nil
+			}
+			if d.page < len(pages)-1 {
+				d.page++
+				d.revealed = 0
+				d.pending = nil
+				if d.kind == dialogueSign {
+					d.phase = phaseWaiting
+					return nil
+				}
+				d.phase = phaseTyping
+				return m.tickCmd()
+			}
+			return m.closeGameDialogue()
+		case 'x', tea.KeyEscape:
+			if d.fromGame && m.game.Fighting() {
+				return nil
+			}
+			if d.fromGame {
+				m.game.Confirm()
+				return m.syncDialogue()
+			}
+			m.dialogue = nil
+			return nil
+		}
+		return nil
+	}
 }
 
 func (m *Model) move(d game.Direction) {

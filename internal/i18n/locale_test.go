@@ -1,6 +1,8 @@
 package i18n
 
 import (
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -50,6 +52,16 @@ func TestCatalogsComplete(t *testing.T) {
 			if strings.TrimSpace(lang.Text(id)) == "" {
 				t.Errorf("missing %s translation for ID %d", lang, id)
 			}
+		}
+	}
+}
+
+func TestCatalogFormatsMatch(t *testing.T) {
+	verb := regexp.MustCompile(`%.`)
+	for id := None + 1; id < messageCount; id++ {
+		en, zh := verb.FindAllString(EN.Text(id), -1), verb.FindAllString(ZH.Text(id), -1)
+		if !slices.Equal(en, zh) {
+			t.Errorf("format mismatch for ID %d: en %v, zh %v", id, en, zh)
 		}
 	}
 }
