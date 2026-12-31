@@ -120,19 +120,24 @@ func (d Direction) offset() image.Point {
 	return [...]image.Point{Up: {Y: -1}, Right: {X: 1}, Down: {Y: 1}, Left: {X: -1}}[d]
 }
 
-const MaxHP = 32
-
 // Message keeps the current dialogue or combat report comparable and
 // translatable, even after a finishing blow clears the battle.
 type Message struct {
-	ID           i18n.ID
-	Wild         Species
-	Hit, Counter int
+	ID                   i18n.ID
+	Wild, Lead           Species
+	Move                 MoveID
+	Item                 ItemID
+	Target               Species
+	Hit, Counter         int
+	Blocked, WildBlocked Status
+	WildFirst            bool
+	LeadFainted          bool
 }
 
 type Snapshot struct {
 	Battle  Battle
-	HP      int
+	Party   [6]PartySlot
+	Bag     Bag
 	Message Message
 	Scene   Scene
 	Pos     image.Point
@@ -147,25 +152,30 @@ type Game struct {
 func New(seed int64) *Game {
 	return &Game{
 		rng:      rand.New(rand.NewSource(seed)),
-		Snapshot: Snapshot{HP: MaxHP, Scene: Town, Pos: image.Pt(17, 13), Facing: Up},
+		Snapshot: Snapshot{Party: initialParty(), Bag: initialBag(), Scene: Town, Pos: image.Pt(17, 13), Facing: Up},
 	}
 }
 
+var townExit = image.Pt(17, 12)
+
+func (g *Game) returnToTown() {
+	g.Scene, g.Pos, g.Facing = Town, townExit, Down
+}
+
 func (g *Game) Move(d Direction) {
-	if g.Fighting() {
-		g.Battle.Flee = d == Right || d == Down
-		return
-	}
-	if g.Message.ID != i18n.None {
+	if g.Fighting() || g.Message.ID != i18n.None {
 		return
 	}
 	g.Facing = d
 	next := g.Pos.Add(d.offset())
 	switch g.Scene.Tile(next) {
 	case Door:
+		if g.Bag.Count(ItemLabKey) == 0 {
+			return
+		}
 		g.Scene, g.Pos, g.Facing = Lab, image.Pt(7, 9), Up
 	case Exit:
-		g.Scene, g.Pos, g.Facing = Town, image.Pt(17, 12), Down
+		g.returnToTown()
 	case Reeds:
 		g.Pos = next
 		g.encounter()
@@ -178,7 +188,12 @@ func (s Snapshot) Ahead() Tile { return s.Scene.Tile(s.Pos.Add(s.Facing.offset()
 
 func (g *Game) Confirm() {
 	if g.Fighting() {
-		g.turn()
+		for i, move := range g.Party[0].Moves {
+			if move.Usable() {
+				g.UseMove(i)
+				break
+			}
+		}
 		return
 	}
 	if g.Message.ID != i18n.None {
@@ -190,7 +205,16 @@ func (g *Game) Confirm() {
 		g.Message = Message{ID: i18n.Sign}
 	case NPC:
 		if g.Scene == Lab {
-			g.HP = MaxHP
+			for i := range g.Party {
+				p := &g.Party[i]
+				if !p.Occupied {
+					continue
+				}
+				p.HP, p.Status, p.StatusTurns = p.MaxHP, StatusNone, 0
+				for j := range p.Moves {
+					p.Moves[j].PP = p.Moves[j].MaxPP
+				}
+			}
 			g.Message = Message{ID: i18n.Healed}
 		} else if g.Pos.X > 25 {
 			g.Message = Message{ID: i18n.BridgeKeeper}

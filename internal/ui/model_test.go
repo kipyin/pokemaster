@@ -89,40 +89,6 @@ func TestCapabilityPrecedence(t *testing.T) {
 	}
 }
 
-func TestBattleDialogueKeepsHUDVisible(t *testing.T) {
-	for _, l := range []i18n.Locale{i18n.EN, i18n.ZH} {
-		for _, size := range []tea.WindowSizeMsg{{Width: 80, Height: 24}, {Width: 40, Height: 14}} {
-			m := New(3, "chars", terminal(t, "Apple_Terminal"), l)
-			for range 3 {
-				m.game.Move(game.Down)
-			}
-			m.Update(size)
-			check := func(selected, action i18n.ID, player, wild string) {
-				t.Helper()
-				plain := checkViewBounds(t, m, size.Width, size.Height)
-				for _, want := range []string{player, wild, "[" + l.Text(selected) + "]", "A/D", "Space", l.Text(action)} {
-					if !strings.Contains(plain, want) {
-						t.Fatalf("%s %v missing %q:\n%s", l, size, want, plain)
-					}
-				}
-			}
-			check(i18n.Attack, i18n.DialogueComplete, "32/32", "16/16")
-			pressRune(m, 'z')
-			check(i18n.Attack, i18n.UIConfirm, "32/32", "16/16")
-			pressRune(m, 'z')
-			check(i18n.Attack, i18n.DialogueComplete, "28/32", "8/16")
-			pressRune(m, 'd')
-			check(i18n.Run, i18n.DialogueComplete, "28/32", "8/16")
-			pressRune(m, 'z')
-			check(i18n.Run, i18n.UIConfirm, "28/32", "8/16")
-			pressRune(m, 'z')
-			if m.game.Message.ID != i18n.Escaped || strings.Contains(viewPlain(m), "A/D") {
-				t.Fatal("confirming Run should leave battle and hide its controls")
-			}
-		}
-	}
-}
-
 func TestSwitchResizeAndBattle(t *testing.T) {
 	m := New(3, "auto", terminal(t, "ghostty"), i18n.ZH)
 	now := time.Unix(10, 0)
@@ -153,20 +119,31 @@ func TestSwitchResizeAndBattle(t *testing.T) {
 	checkLayouts(t, m, "A/D")
 	key := m.View().Images[0].Key
 	press('d')
+	if b := m.battleScreen(); b == nil || b.col != 1 || b.row != 0 {
+		t.Fatal("D should focus Bag in the 2x2 command grid")
+	}
 	if key == "" || m.View().Images[0].Key != key {
 		t.Fatal("menu change should reuse Kitty image")
 	}
+	press('s')
+	if b := m.battleScreen(); b == nil || b.col != 1 || b.row != 1 {
+		t.Fatal("S then D should reach Run")
+	}
 	press(tea.KeySpace)
+	if m.game.Fighting() || m.game.Message.ID != i18n.Escaped {
+		t.Fatal("Run should settle immediately")
+	}
+	if b := m.battleScreen(); b == nil || b.state != battleReport {
+		t.Fatal("Run should leave a confirming report")
+	}
+	if !strings.Contains(ansi.Strip(m.View().Content), m.locale.Text(i18n.Escaped)) {
+		t.Fatal("report should show the run result")
+	}
 	press(tea.KeySpace)
-	if m.game.Fighting() || m.game.Pos != before.Pos {
-		t.Fatal(m.game.Snapshot)
+	if m.game.Fighting() || m.game.Message.ID != i18n.None || m.game.Pos != before.Pos || m.battleScreen() != nil {
+		t.Fatal("confirming run should return to the map")
 	}
 	checkLayouts(t, m)
-	press(tea.KeyEnter)
-	press(tea.KeyEnter)
-	if m.game.Message.ID != i18n.None {
-		t.Fatal("did not close")
-	}
 	for _, k := range []tea.KeyPressMsg{{Code: 'q'}, {Code: 'c', Mod: tea.ModCtrl}} {
 		_, cmd := m.Update(k)
 		if cmd == nil {
@@ -182,7 +159,9 @@ func TestSwitchResizeAndBattle(t *testing.T) {
 func checkLayouts(t *testing.T, m *Model, actions ...string) {
 	t.Helper()
 	before := m.game.Snapshot
+	battle := m.battleScreen() != nil
 	required := append(actions, "Space", "1/2/3", "L", "Q")
+	battleKeys := append(actions, "Z", "X")
 	for _, size := range [][2]int{{60, 20}, {310, 100}, {2, 2}, {0, 0}, {40, 14}, {80, 24}} {
 		w, h := size[0], size[1]
 		m.Update(tea.WindowSizeMsg{Width: w, Height: h})
@@ -208,7 +187,19 @@ func checkLayouts(t *testing.T, m *Model, actions ...string) {
 				if (len(v.Images) > 0) != (code == '1') || strings.Contains(v.Content, "▀") != (code == '2') {
 					t.Fatalf("wrong renderer for key %c", code)
 				}
-				if m.dialogue == nil {
+				if battle {
+					top := ansi.Strip(v.Content)
+					if line, _, ok := strings.Cut(top, "\n"); ok {
+						for _, key := range battleKeys {
+							if !strings.Contains(line, key) {
+								t.Fatalf("battle hint missing %q at width %d in %q", key, w, line)
+							}
+						}
+						if w >= 80 && !strings.Contains(line, "L") {
+							t.Fatalf("battle hint missing language key at width %d in %q", w, line)
+						}
+					}
+				} else if m.dialogue == nil {
 					controls := ansi.Strip(v.Content[strings.LastIndexByte(v.Content, '\n')+1:])
 					for _, key := range required {
 						if !strings.Contains(controls, key) {
@@ -306,15 +297,14 @@ func TestLanguageSwitchPreservesState(t *testing.T) {
 	press("e")
 	check("Research Lab", "Twinkle")
 	press("ssssssss")
-	press("e")
 	check("wild Bubbleray", "appears")
 	toggle("L", "泡鳐", "出现了")
 	press("e")
 	press("e")
-	check("星团造成", "泡鳐反击")
-	toggle("l", "Twinkle dealt", "Bubbleray hit back")
-	press("de")
+	check("星团使用了冲撞", "泡鳐反击", "Z 继续")
+	toggle("l", "Twinkle used Bump", "Bubbleray hit back")
 	press("e")
+	press("sde")
 	check("slipped away")
 	toggle("L", "逃跑成功")
 	press("e")

@@ -59,7 +59,7 @@ func checkOverlayFlow(t *testing.T, m *Model) {
 			keys[size.Width] = m.View().Images[0].Key
 		}
 	}
-	m.game.HP = 27
+	m.game.Party[0].HP = 27
 	check := func(name string, title i18n.ID, fullWidth, compactWidth int, want ...string) {
 		t.Run(name, func(t *testing.T) {
 			before, depth := m.game.Snapshot, len(m.screens)
@@ -109,13 +109,13 @@ func checkOverlayFlow(t *testing.T, m *Model) {
 						t.Errorf("%v missing %q", size, text)
 					}
 				}
-				label := " " + l.Text(title) + " "
+				label := g.TopLeft + g.Horizontal + " " + l.Text(title) + " "
 				line := lineContaining(t, plain, label)
 				width := fullWidth
 				if size == compact {
 					width = compactWidth
 				}
-				if got := panelWidthAround(line, label, g.TopLeft, g.TopRight); got != width {
+				if got := panelWidthAround(line, " "+l.Text(title)+" ", g.TopLeft, g.TopRight); got != width {
 					t.Errorf("%v panel width = %d, want %d in %q", size, got, width, line)
 				}
 			}
@@ -123,7 +123,12 @@ func checkOverlayFlow(t *testing.T, m *Model) {
 	}
 
 	pressRune(m, 'm')
-	check("start", i18n.MenuStartTitle, 26, 18, cursor+l.Text(i18n.MenuStartOptions), l.Text(i18n.MenuStartExit), "27/32", "W/S", "Z", "X", "Q")
+	check("start", i18n.MenuStartTitle, 26, 18,
+		cursor+l.Text(i18n.MenuStartParty), l.Text(i18n.MenuStartBag),
+		l.Text(i18n.MenuStartOptions), l.Text(i18n.MenuStartExit),
+		"27/32", "W/S", "Z", "X", "Q")
+	pressRune(m, 's')
+	pressRune(m, 's')
 	pressRune(m, 'z')
 	pressRune(m, 's')
 	check("options", i18n.MenuOptionsPanelTitle, 46, 38, cursor+l.Text(i18n.MenuOptionsFrame), l.Text(frameKey(m.Frame())), l.Text(i18n.MenuOptionsPreview), "A/D", "Esc/X")
@@ -192,7 +197,7 @@ func TestOverlaySwitchesPreserveProgressAndRandomSequence(t *testing.T) {
 			}
 		}
 	}
-	for _, key := range "mzsd" {
+	for _, key := range "msszsd" {
 		pressRune(m, key)
 	}
 	switchViews(2)
@@ -241,11 +246,11 @@ func TestOverlaySwitchesPreserveProgressAndRandomSequence(t *testing.T) {
 func TestKittyMapLeavesOverlayCellsVisible(t *testing.T) {
 	for _, tc := range []struct {
 		width, height int
-		start, sign   image.Rectangle
+		start, sign   []image.Rectangle
 		dialogueTop   int
 	}{
-		{80, 24, image.Rect(52, 2, 78, 6), image.Rect(10, 3, 70, 13), 16},
-		{40, 14, image.Rect(21, 1, 39, 5), image.Rect(2, 0, 38, 7), 7},
+		{80, 24, []image.Rectangle{image.Rect(0, 0, 80, 1), image.Rect(2, 2, 30, 8), image.Rect(52, 2, 78, 8)}, []image.Rectangle{image.Rect(10, 3, 70, 13)}, 16},
+		{40, 14, []image.Rectangle{image.Rect(0, 0, 40, 1), image.Rect(1, 1, 19, 5), image.Rect(21, 1, 39, 7)}, []image.Rectangle{image.Rect(2, 0, 38, 7)}, 7},
 	} {
 		t.Run(fmt.Sprintf("%dx%d", tc.width, tc.height), func(t *testing.T) {
 			m := New(3, "kitty", terminal(t, "ghostty"), i18n.EN)
@@ -280,10 +285,12 @@ func TestKittyMapLeavesOverlayCellsVisible(t *testing.T) {
 				}
 			}
 			pressRune(m, 'm')
-			check("start", tc.start)
+			check("start", tc.start...)
 			pressRune(m, 'q')
-			check("exit", tc.start, bottom)
+			check("exit", append(append([]image.Rectangle{}, tc.start...), bottom)...)
 			pressRune(m, 'x')
+			pressRune(m, 's')
+			pressRune(m, 's')
 			pressRune(m, 'z')
 			check("options", mapArea)
 			pressRune(m, 'x')
@@ -291,9 +298,9 @@ func TestKittyMapLeavesOverlayCellsVisible(t *testing.T) {
 			check("map")
 			m.game.Message = game.Message{ID: i18n.Sign}
 			m.Update(size)
-			check("sign", tc.sign)
+			check("sign", tc.sign...)
 			pressRune(m, 'q')
-			check("exit over sign", tc.sign, bottom)
+			check("exit over sign", append(append([]image.Rectangle{}, tc.sign...), bottom)...)
 			pressRune(m, 'x')
 			pressRune(m, 'x')
 			m.game.Message = game.Message{ID: i18n.Villager}
@@ -312,5 +319,44 @@ func checkMapKey(t *testing.T, v tea.View, key string) {
 		if im.Key != key {
 			t.Fatalf("map image key = %q, want %q", im.Key, key)
 		}
+	}
+}
+
+func TestLeadHUDAndBattleImage(t *testing.T) {
+	m := New(3, "kitty", terminal(t, "ghostty"), i18n.EN)
+	size := tea.WindowSizeMsg{Width: 80, Height: 24}
+	m.Update(tea.ImageSupportMsg{Protocol: tea.ImageProtocolKitty})
+	m.Update(size)
+	world := m.View().Images[0].Key
+	m.game.Reorder(0, 1)
+	m.Update(size)
+	checkMapKey(t, m.View(), world)
+	if text := viewPlain(m); !strings.Contains(text, i18n.EN.Text(i18n.Moth)) || !strings.Contains(text, "16/20") {
+		t.Fatal("HUD still shows the previous lead")
+	}
+	for range 3 {
+		m.game.Move(game.Down)
+	}
+	m.Update(size)
+	battle := m.View().Images[0].Key
+	before := m.game.Snapshot
+	pressRune(m, 'd')
+	checkMapKey(t, m.View(), battle)
+	if before != m.game.Snapshot {
+		t.Fatal("selecting a battle action changed the snapshot")
+	}
+	if !m.game.Switch(1) {
+		t.Fatal("could not switch lead")
+	}
+	m.Update(size)
+	if m.View().Images[0].Key == battle {
+		t.Fatal("new battle portrait reused the previous image")
+	}
+	m.game.Run()
+	m.game.Confirm()
+	m.game.Party = [6]game.PartySlot{}
+	m.Update(size)
+	if strings.Contains(viewPlain(m), i18n.EN.Text(i18n.Bud)) {
+		t.Fatal("empty party shows a species")
 	}
 }

@@ -18,6 +18,8 @@ func openOptions(t *testing.T, lang i18n.Locale, width, height int, mode string)
 	t.Helper()
 	m := newMenuModel(t, lang, width, height, mode)
 	pressKey(m, tea.KeyPressMsg{Code: 'm'})
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
 	pressKey(m, tea.KeyPressMsg{Code: 'z'})
 	if len(m.screens) != 2 {
 		t.Fatalf("screens after opening Options = %d, want 2", len(m.screens))
@@ -557,6 +559,8 @@ func TestOptionsKittyCacheAndNoGraphics(t *testing.T) {
 	}
 	key := m.View().Images[0].Key
 	pressKey(m, tea.KeyPressMsg{Code: 'm'})
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
 	pressKey(m, tea.KeyPressMsg{Code: 'z'})
 	if len(m.View().Images) != 1 || m.View().Images[0].Key != key {
 		t.Fatal("opening Options changed the Kitty image key")
@@ -586,6 +590,8 @@ func TestOptionsKittyCacheAndNoGraphics(t *testing.T) {
 			a := New(3, "chars", terminal(t, "Apple_Terminal"), lang)
 			a.Update(tea.WindowSizeMsg{Width: size[0], Height: size[1]})
 			pressKey(a, tea.KeyPressMsg{Code: 'm'})
+			pressKey(a, tea.KeyPressMsg{Code: 's'})
+			pressKey(a, tea.KeyPressMsg{Code: 's'})
 			pressKey(a, tea.KeyPressMsg{Code: 'z'})
 			for _, code := range []rune{'w', 's', 'a', 'd', '1', '2', '3', 'l'} {
 				pressKey(a, tea.KeyPressMsg{Code: code})
@@ -628,6 +634,8 @@ func TestOptionsSwitchesDoNotChangeRandomSequence(t *testing.T) {
 	changed.now = func() time.Time { return now }
 
 	pressKey(changed, tea.KeyPressMsg{Code: 'm'})
+	pressKey(changed, tea.KeyPressMsg{Code: 's'})
+	pressKey(changed, tea.KeyPressMsg{Code: 's'})
 	pressKey(changed, tea.KeyPressMsg{Code: 'z'})
 	for _, code := range []rune{'d', 's', 'd', 's', 'd', 's', 'd'} {
 		pressKey(changed, tea.KeyPressMsg{Code: code})

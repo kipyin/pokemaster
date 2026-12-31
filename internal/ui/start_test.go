@@ -48,11 +48,19 @@ func checkViewBounds(t *testing.T, m *Model, width, height int) string {
 func startPanelWidth(plain string) (width, top, bottom int) {
 	top, bottom = -1, -1
 	for i, line := range strings.Split(plain, "\n") {
-		left := strings.Index(line, "┌")
-		right := strings.Index(line, "┐")
-		if left >= 0 && right > left {
+		for rest := line; ; {
+			left := strings.Index(rest, "┌")
+			if left < 0 {
+				break
+			}
+			right := strings.Index(rest[left:], "┐")
+			if right < 0 {
+				break
+			}
+			right += left
 			top = i
-			width = ansi.StringWidth(line[left : right+len("┐")])
+			width = ansi.StringWidth(rest[left : right+len("┐")])
+			rest = rest[right+len("┐"):]
 		}
 		if strings.Contains(line, "└") {
 			bottom = i
@@ -84,12 +92,12 @@ func TestStartMenuOpenCloseAndBlocking(t *testing.T) {
 				t.Fatalf("screens = %d, want 1", len(m.screens))
 			}
 			plain := checkViewBounds(t, m, 80, 24)
-			for _, want := range []string{"暂停", "▸ 设置", "退出"} {
+			for _, want := range []string{"暂停", "▸ 队伍", "背包", "设置", "退出", "训练家", "星团", "苔溪镇"} {
 				if !strings.Contains(plain, want) {
 					t.Fatalf("missing %q in %q", want, plain)
 				}
 			}
-			for _, unwanted := range []string{"队伍", "背包", "训练家", "地点"} {
+			for _, unwanted := range []string{"图鉴", "存档", "玩家卡", "徽章"} {
 				if strings.Contains(plain, unwanted) {
 					t.Fatalf("unexpected %q in %q", unwanted, plain)
 				}
@@ -131,22 +139,30 @@ func TestStartMenuOpenCloseAndBlocking(t *testing.T) {
 func TestStartEntriesAndOptionsSeam(t *testing.T) {
 	m := newMenuModel(t, i18n.EN, 80, 24, "chars")
 	entries := m.startEntries()
-	if len(entries) != 2 || entries[0].ID != "options" || entries[1].ID != "exit" {
+	if len(entries) != 4 || entries[0].ID != "party" || entries[1].ID != "bag" ||
+		entries[2].ID != "options" || entries[3].ID != "exit" {
 		t.Fatalf("default entries = %+v", entries)
 	}
-	if entries[0].LabelKey != i18n.MenuStartOptions || entries[1].LabelKey != i18n.MenuStartExit {
-		t.Fatalf("default entry labels = %+v", entries)
+	wantLabels := []i18n.ID{i18n.MenuStartParty, i18n.MenuStartBag, i18n.MenuStartOptions, i18n.MenuStartExit}
+	for i, want := range wantLabels {
+		if entries[i].LabelKey != want {
+			t.Fatalf("default entry %d label = %v, want %v", i, entries[i].LabelKey, want)
+		}
 	}
 
 	pressKey(m, tea.KeyPressMsg{Code: 'm'})
-	pressKey(m, tea.KeyPressMsg{Code: 's'})
 	start, ok := m.topScreen().(*startMenu)
-	if !ok || start.cursor != 1 {
+	if !ok || start.cursor != 0 {
 		t.Fatalf("Start cursor = %+v", m.topScreen())
 	}
 	pressKey(m, tea.KeyPressMsg{Code: 'w'})
 	if start.cursor != 0 {
 		t.Fatalf("cursor after W = %d, want 0", start.cursor)
+	}
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
+	if start.cursor != 2 {
+		t.Fatalf("cursor after S S = %d, want 2", start.cursor)
 	}
 
 	// The default options factory is a real returnable screen.
@@ -161,7 +177,7 @@ func TestStartEntriesAndOptionsSeam(t *testing.T) {
 	if len(m.screens) != 1 || m.topScreen() != start {
 		t.Fatal("Esc should pop one level back to Start with its cursor intact")
 	}
-	if start.cursor != 0 {
+	if start.cursor != 2 {
 		t.Fatalf("cursor changed after returning: %d", start.cursor)
 	}
 
@@ -181,7 +197,9 @@ func TestStartEntriesAndOptionsSeam(t *testing.T) {
 func TestStartExitConfirmation(t *testing.T) {
 	m := newMenuModel(t, i18n.EN, 80, 24, "chars")
 	pressKey(m, tea.KeyPressMsg{Code: 'm'})
-	pressKey(m, tea.KeyPressMsg{Code: 's'})
+	for range 3 {
+		pressKey(m, tea.KeyPressMsg{Code: 's'})
+	}
 	pressKey(m, tea.KeyPressMsg{Code: 'z'})
 	if len(m.screens) != 2 {
 		t.Fatalf("screens after Exit = %d, want 2", len(m.screens))
@@ -234,7 +252,9 @@ func TestStartExitConfirmation(t *testing.T) {
 	} {
 		m := newMenuModel(t, i18n.ZH, 40, 14, "chars")
 		pressKey(m, tea.KeyPressMsg{Code: 'm'})
-		pressKey(m, tea.KeyPressMsg{Code: 's'})
+		for range 3 {
+			pressKey(m, tea.KeyPressMsg{Code: 's'})
+		}
 		pressKey(m, tea.KeyPressMsg{Code: 'z'})
 		pressKey(m, tea.KeyPressMsg{Code: 'd'})
 		if m.topScreen().(*confirmScreen).dialogue.choiceYes {
@@ -356,6 +376,8 @@ func TestGlobalSwitchesPreserveMenuState(t *testing.T) {
 	}
 
 	// Global switches also keep confirmation state.
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
 	pressKey(m, tea.KeyPressMsg{Code: 'z'})
 	pressKey(m, tea.KeyPressMsg{Code: 'w'})
 	confirm := m.topScreen().(*confirmScreen)
@@ -388,11 +410,11 @@ func TestStartLayoutContract(t *testing.T) {
 			if top < 0 || bottom <= top || bottom >= tc.height-hudRows {
 				t.Fatalf("%dx%d %s panel rows = %d..%d, map limit %d", tc.width, tc.height, lang, top, bottom, tc.height-hudRows)
 			}
-			if bottom-top+1 != 4 {
-				t.Fatalf("%dx%d %s two-entry panel height = %d, want 4", tc.width, tc.height, lang, bottom-top+1)
+			if bottom-top+1 != 6 {
+				t.Fatalf("%dx%d %s four-entry panel height = %d, want 6", tc.width, tc.height, lang, bottom-top+1)
 			}
 			lines := strings.Split(plain, "\n")
-			left := ansi.StringWidth(lines[top][:strings.Index(lines[top], "┌")])
+			left := ansi.StringWidth(lines[top][:strings.LastIndex(lines[top], "┌")])
 			if tc.width-left-panelWidth != startRightMargin(tc.width) {
 				t.Fatalf("%dx%d right margin = %d, want %d", tc.width, tc.height, tc.width-left-panelWidth, startRightMargin(tc.width))
 			}
@@ -404,7 +426,7 @@ func TestStartLayoutContract(t *testing.T) {
 	m.terminal.AmbiguousWide = true
 	pressKey(m, tea.KeyPressMsg{Code: 'm'})
 	plain := checkViewBounds(t, m, 40, 14)
-	if !strings.Contains(plain, "* Options") || strings.Contains(plain, "▸") {
+	if !strings.Contains(plain, "* Party") || strings.Contains(plain, "▸") {
 		t.Fatalf("ambiguous-wide cursor fallback missing: %q", plain)
 	}
 	if width, _, _ := startPanelWidth(plain); width != 18 {
@@ -418,7 +440,7 @@ func TestStartProviderExtension(t *testing.T) {
 			return []StartEntry{
 				{ID: "party", LabelKey: i18n.MenuStartParty, Visible: true},
 				{ID: "bag", LabelKey: i18n.MenuStartBag, Visible: true},
-				{ID: "hidden", LabelKey: i18n.MenuStartTrainer, Visible: false},
+				{ID: "hidden", LabelKey: i18n.MenuStartLocation, Visible: false},
 			}
 		},
 		coreStartProvider,
@@ -447,7 +469,7 @@ func TestStartProviderExtension(t *testing.T) {
 				t.Fatalf("%dx%d missing %q in %q", tc.width, tc.height, label, plain)
 			}
 		}
-		if strings.Contains(plain, "Trainer") {
+		if strings.Contains(plain, "Location") {
 			t.Fatalf("%dx%d rendered an invisible entry", tc.width, tc.height)
 		}
 		if width, _, _ := startPanelWidth(plain); width != tc.wantColumn {
@@ -483,12 +505,21 @@ func TestStartResizeGuardAndBattle(t *testing.T) {
 		}
 	}
 
+	hasStart := func(m *Model) bool {
+		for _, screen := range m.screens {
+			if _, ok := screen.(*startMenu); ok {
+				return true
+			}
+		}
+		return false
+	}
+
 	m := newMenuModel(t, i18n.EN, 80, 24, "chars")
 	m.game.Battle = game.Battle{Wild: game.Bud, HP: 10, MaxHP: 10}
 	before := m.game.Snapshot
 	pressKey(m, tea.KeyPressMsg{Code: tea.KeyEscape})
 	pressKey(m, tea.KeyPressMsg{Code: 'm'})
-	if len(m.screens) != 0 || m.game.Snapshot != before {
+	if hasStart(m) || m.game.Snapshot != before || m.battleScreen() == nil {
 		t.Fatal("Esc/M must not open Start during battle")
 	}
 
@@ -498,7 +529,7 @@ func TestStartResizeGuardAndBattle(t *testing.T) {
 	m2.Update(tea.WindowSizeMsg{Width: 80, Height: 24})
 	pressKey(m2, tea.KeyPressMsg{Code: 'm'})
 	pressKey(m2, tea.KeyPressMsg{Code: tea.KeyEscape})
-	if len(m2.screens) != 0 {
+	if hasStart(m2) {
 		t.Fatal("Esc/M must not open Start during a battle message")
 	}
 }
@@ -516,6 +547,8 @@ func TestStartKittyCacheAndNoGraphics(t *testing.T) {
 	pressKey(m, tea.KeyPressMsg{Code: 'l'})
 	checkMapKey(t, m.View(), key)
 	pressKey(m, tea.KeyPressMsg{Code: 'z'})
+	checkMapKey(t, m.View(), key)
+	pressKey(m, tea.KeyPressMsg{Code: 'x'})
 	checkMapKey(t, m.View(), key)
 
 	for _, lang := range []i18n.Locale{i18n.EN, i18n.ZH} {
@@ -553,4 +586,202 @@ func TestResizeGuardBlocksHiddenActions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestStartTrainerCardTracksSnapshot(t *testing.T) {
+	for _, lang := range []i18n.Locale{i18n.EN, i18n.ZH} {
+		for _, size := range [][2]int{{80, 24}, {40, 14}} {
+			m := newMenuModel(t, lang, size[0], size[1], "chars")
+			m.game.Party[0].HP = 27
+			pressKey(m, tea.KeyPressMsg{Code: 'm'})
+			plain := checkViewBounds(t, m, size[0], size[1])
+			lineContaining(t, plain, lang.Text(i18n.MenuStartTrainer))
+			if size[0] == 80 {
+				lineContaining(t, plain, lang.Format(i18n.MenuStartTrainerSummary, lang.Text(i18n.Star), 12, 27, 32))
+				lineContaining(t, plain, lang.Text(i18n.Town))
+				lineContaining(t, plain, lang.Format(i18n.MenuStartPartyCount, 3, 6))
+				lineContaining(t, plain, lang.Format(i18n.MenuStartItemCount, m.game.Snapshot.Bag.Total()))
+			} else {
+				lineContaining(t, plain, lang.Text(i18n.Star)+" "+lang.Format(i18n.MenuPartyLevel, 12))
+				lineContaining(t, plain, lang.Text(i18n.MenuPartyHP)+" "+lang.Format(i18n.MenuPartyHealth, 27, 32))
+			}
+
+			m.game.Scene = game.Lab
+			m.game.Party[0].HP = 10
+			m.game.Party[1].Occupied = false
+			m.game.Party[2].Occupied = false
+			m.game.Bag[game.PocketItems][0].Count = 0
+			items := m.game.Snapshot.Bag.Total()
+			m.draw()
+			plain = checkViewBounds(t, m, size[0], size[1])
+			if size[0] == 80 {
+				lineContaining(t, plain, lang.Format(i18n.MenuStartTrainerSummary, lang.Text(i18n.Star), 12, 10, 32))
+				lineContaining(t, plain, lang.Text(i18n.Lab))
+				lineContaining(t, plain, lang.Format(i18n.MenuStartPartyCount, 1, 6))
+				lineContaining(t, plain, lang.Format(i18n.MenuStartItemCount, items))
+			} else {
+				lineContaining(t, plain, lang.Text(i18n.MenuPartyHP)+" "+lang.Format(i18n.MenuPartyHealth, 10, 32))
+			}
+
+			m.game.Party = [6]game.PartySlot{}
+			m.game.Bag = game.Bag{}
+			m.draw()
+			plain = checkViewBounds(t, m, size[0], size[1])
+			lineContaining(t, plain, lang.Text(i18n.MenuPartyEmpty))
+			if size[0] == 80 {
+				lineContaining(t, plain, lang.Format(i18n.MenuStartPartyCount, 0, 6))
+				lineContaining(t, plain, lang.Format(i18n.MenuStartItemCount, 0))
+			}
+		}
+	}
+}
+
+func TestStartTrainerCardBubblerayValuesFit(t *testing.T) {
+	for _, lang := range []i18n.Locale{i18n.EN, i18n.ZH} {
+		for _, size := range [][2]int{{80, 24}, {40, 14}} {
+			m := newMenuModel(t, lang, size[0], size[1], "chars")
+			m.game.Party[0].Species = game.Ray
+			m.game.Party[0].Level = 10
+			m.game.Party[0].HP = 16
+			m.game.Party[0].MaxHP = 16
+			m.draw()
+			pressKey(m, tea.KeyPressMsg{Code: 'm'})
+			plain := checkViewBounds(t, m, size[0], size[1])
+			if size[0] == 80 {
+				lineContaining(t, plain, lang.Format(i18n.MenuStartTrainerSummary, lang.Text(i18n.Ray), 10, 16, 16))
+			} else {
+				lineContaining(t, plain, lang.Format(i18n.MenuPartyLevel, 10))
+				lineContaining(t, plain, lang.Format(i18n.MenuPartyHealth, 16, 16))
+			}
+
+			// Three-digit level and HP keep their values; only the name may trim.
+			m.game.Party[0].Level = 100
+			m.game.Party[0].HP = 100
+			m.game.Party[0].MaxHP = 100
+			m.draw()
+			plain = checkViewBounds(t, m, size[0], size[1])
+			lineContaining(t, plain, lang.Format(i18n.MenuPartyLevel, 100))
+			lineContaining(t, plain, lang.Format(i18n.MenuPartyHealth, 100, 100))
+
+			// Returning from a sub-screen keeps the same values on the card.
+			pressKey(m, tea.KeyPressMsg{Code: 'z'})
+			if len(m.screens) != 2 {
+				t.Fatalf("%dx%d Start did not open Party", size[0], size[1])
+			}
+			checkViewBounds(t, m, size[0], size[1])
+			pressKey(m, tea.KeyPressMsg{Code: 'x'})
+			if len(m.screens) != 1 {
+				t.Fatalf("%dx%d Party did not return to Start", size[0], size[1])
+			}
+			plain = checkViewBounds(t, m, size[0], size[1])
+			lineContaining(t, plain, lang.Format(i18n.MenuPartyLevel, 100))
+			lineContaining(t, plain, lang.Format(i18n.MenuPartyHealth, 100, 100))
+		}
+	}
+}
+
+func TestStartCrossMenuRoutes(t *testing.T) {
+	for _, size := range [][2]int{{80, 24}, {40, 14}} {
+		m := newMenuModel(t, i18n.EN, size[0], size[1], "chars")
+		before := m.game.Snapshot
+		pressKey(m, tea.KeyPressMsg{Code: 'm'})
+		start := m.topScreen().(*startMenu)
+
+		// Start -> Party -> back to Start with the cursor restored.
+		pressKey(m, tea.KeyPressMsg{Code: 'z'})
+		if _, ok := m.topScreen().(*partyScreen); !ok || len(m.screens) != 2 {
+			t.Fatalf("%dx%d Start did not open Party", size[0], size[1])
+		}
+		checkViewBounds(t, m, size[0], size[1])
+		pressKey(m, tea.KeyPressMsg{Code: 'x'})
+		if len(m.screens) != 1 || m.topScreen() != start || start.cursor != 0 {
+			t.Fatalf("%dx%d Party did not return to Start", size[0], size[1])
+		}
+
+		// Start -> Bag -> Use Potion -> Party targeting -> back to Bag.
+		pressKey(m, tea.KeyPressMsg{Code: 's'})
+		pressKey(m, tea.KeyPressMsg{Code: 'z'})
+		if _, ok := m.topScreen().(*bagScreen); !ok || len(m.screens) != 2 {
+			t.Fatalf("%dx%d Start did not open Bag", size[0], size[1])
+		}
+		pressKey(m, tea.KeyPressMsg{Code: 'z'})
+		pressKey(m, tea.KeyPressMsg{Code: 'z'})
+		target, ok := m.topScreen().(*partyScreen)
+		if !ok || target.mode != partyItemUse || len(m.screens) != 3 {
+			t.Fatalf("%dx%d Bag Use did not open Party targeting", size[0], size[1])
+		}
+		checkViewBounds(t, m, size[0], size[1])
+		pressKey(m, tea.KeyPressMsg{Code: 's'})
+		pressKey(m, tea.KeyPressMsg{Code: 'z'})
+		if len(m.screens) != 2 || m.game.Bag.Count(game.ItemPotion) != 4 || m.game.Party[1].HP != 20 {
+			t.Fatalf("%dx%d item use did not return to Bag", size[0], size[1])
+		}
+		if _, ok := m.topScreen().(*bagScreen); !ok {
+			t.Fatalf("%dx%d origin screen lost after item use", size[0], size[1])
+		}
+		pressKey(m, tea.KeyPressMsg{Code: 'x'})
+		if len(m.screens) != 1 || m.topScreen() != start || start.cursor != 1 {
+			t.Fatalf("%dx%d Bag did not return to Start", size[0], size[1])
+		}
+
+		// Start -> Options -> back; closing Start returns to the map.
+		pressKey(m, tea.KeyPressMsg{Code: 's'})
+		pressKey(m, tea.KeyPressMsg{Code: 'z'})
+		if _, ok := m.topScreen().(*optionsScreen); !ok || len(m.screens) != 2 {
+			t.Fatalf("%dx%d Start did not open Options", size[0], size[1])
+		}
+		pressKey(m, tea.KeyPressMsg{Code: 'x'})
+		pressKey(m, tea.KeyPressMsg{Code: 'x'})
+		if len(m.screens) != 0 {
+			t.Fatalf("%dx%d Start did not close to the map", size[0], size[1])
+		}
+		if m.game.Snapshot == before {
+			t.Fatal("item use did not change the snapshot")
+		}
+	}
+}
+
+func TestStartHotSwitchesPreserveSubScreens(t *testing.T) {
+	m := newMenuModel(t, i18n.ZH, 80, 24, "chars")
+	m.game.Party[0].HP = 27
+	pressKey(m, tea.KeyPressMsg{Code: 'm'})
+	pressKey(m, tea.KeyPressMsg{Code: 's'})
+	pressKey(m, tea.KeyPressMsg{Code: 'z'})
+	bag, ok := m.topScreen().(*bagScreen)
+	if !ok {
+		t.Fatal("Bag did not open")
+	}
+	pressKey(m, tea.KeyPressMsg{Code: 'd'})
+	before := m.game.Snapshot
+	for _, code := range []rune{'l', '1', '2', '3', 'l'} {
+		pressKey(m, tea.KeyPressMsg{Code: code})
+		if len(m.screens) != 2 || m.topScreen() != bag || bag.pocket != game.PocketKey || m.game.Snapshot != before {
+			t.Fatalf("switch %q lost Bag state", code)
+		}
+		plain := checkViewBounds(t, m, 80, 24)
+		lineContaining(t, plain, m.layout().Symbols.Cursor+" "+m.locale.Text(i18n.ItemLabKey))
+	}
+	pressKey(m, tea.KeyPressMsg{Code: 'x'})
+	plain := checkViewBounds(t, m, 80, 24)
+	lineContaining(t, plain, m.locale.Text(i18n.MenuStartTrainer))
+	pressKey(m, tea.KeyPressMsg{Code: 'l'})
+	lineContaining(t, checkViewBounds(t, m, 80, 24), "Trainer")
+}
+
+func TestStartCardSlotOverride(t *testing.T) {
+	m := newMenuModel(t, i18n.EN, 80, 24, "chars")
+	pressKey(m, tea.KeyPressMsg{Code: 'm'})
+	start := m.topScreen().(*startMenu)
+	start.card = nil
+	m.draw()
+	plain := checkViewBounds(t, m, 80, 24)
+	if strings.Contains(plain, "Trainer") {
+		t.Fatal("nil card slot still rendered the trainer card")
+	}
+	start.card = func(*Model, Chrome, Layout) (string, int, int, int, int) {
+		return "SLOT", 4, 4, 4, 1
+	}
+	m.draw()
+	plain = checkViewBounds(t, m, 80, 24)
+	lineContaining(t, plain, "SLOT")
 }

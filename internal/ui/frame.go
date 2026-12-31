@@ -76,6 +76,17 @@ func NewChrome(frame Frame, profile colorprofile.Profile, ambiguousWide bool) Ch
 	return Chrome{Frame: frame, Theme: ThemeFor(profile), Layout: NewLayout(ambiguousWide)}
 }
 
+// Inline meters and sprites reset SGR. Restore the panel colors for the rest of the row.
+func (c Chrome) panelLine(fg, bg Token, text string) string {
+	style := c.Theme.Style(fg, bg)
+	if strings.Contains(text, "\x1b[") {
+		colors := ansi.Style{}.ForegroundColor(style.GetForeground()).BackgroundColor(style.GetBackground()).String()
+		text = strings.ReplaceAll(text, ansi.ResetStyle, colors)
+		text = strings.ReplaceAll(text, "\x1b[0m", colors)
+	}
+	return style.Render(text)
+}
+
 // Window renders a nine-slice character window. Border glyphs vary by frame;
 // outer size, padding, and content columns do not.
 func (c Chrome) Window(w Window) string {
@@ -128,7 +139,7 @@ func (c Chrome) Window(w Window) string {
 			bg = w.LineBgs[i]
 		}
 		b.WriteString(borderStyle.Render(g.Vertical))
-		b.WriteString(c.Theme.Style(fg, bg).Render(pad + text + pad))
+		b.WriteString(c.panelLine(fg, bg, pad+text+pad))
 		b.WriteString(borderStyle.Render(g.Vertical))
 		b.WriteByte('\n')
 	}
@@ -216,7 +227,7 @@ func (c Chrome) Overlay(base string, baseWidth int, block string, x, y int) stri
 			baseLines[row] = overlay
 			continue
 		}
-		left, right := c.overlayEdges(baseLines[row], x, x+blockWidth, baseWidth)
+		left, right := c.overlayEdges(baseLines[row], x, x+blockWidth)
 		baseLines[row] = left + overlay + right
 	}
 	return strings.Join(baseLines, "\n")
@@ -224,7 +235,7 @@ func (c Chrome) Overlay(base string, baseWidth int, block string, x, y int) stri
 
 // Translate terminal columns to ANSI cut positions. A glyph straddling either
 // edge is covered in full, with a space in its remaining cell.
-func (c Chrome) overlayEdges(line string, start, end, width int) (string, string) {
+func (c Chrome) overlayEdges(line string, start, end int) (string, string) {
 	plain := ansi.Strip(line)
 	left, right, leftCols, cols := 0, 0, 0, 0
 	for plain != "" && cols < end {
@@ -236,7 +247,9 @@ func (c Chrome) overlayEdges(line string, start, end, width int) (string, string
 			left, leftCols = right, cols
 		}
 	}
+	// ansi.Cut counts ANSI cells, so its right bound comes from the same unadjusted width.
+	total := ansi.StringWidth(ansi.Strip(line))
 	prefix := ansi.Cut(line, 0, left) + strings.Repeat(" ", max(0, start-leftCols))
-	suffix := strings.Repeat(" ", max(0, cols-end)) + ansi.Cut(line, right, width)
+	suffix := strings.Repeat(" ", max(0, cols-end)) + ansi.Cut(line, right, total)
 	return prefix, suffix
 }
